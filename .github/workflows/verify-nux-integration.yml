@@ -51,7 +51,36 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run unit tests and build debug APK
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          mkdir -p build/ci
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug 2>&1 | tee build/ci/gradle-debug-gate.log
+          gradle_status=${PIPESTATUS[0]}
+          if [ "$gradle_status" -ne 0 ]; then
+            echo "## Gradle debug gate failure" >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 200 build/ci/gradle-debug-gate.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+            while IFS= read -r line; do
+              safe_line=${line//'%'/'%25'}
+              safe_line=${safe_line//$'\r'/'%0D'}
+              safe_line=${safe_line//$'\n'/'%0A'}
+              echo "::error title=Gradle debug gate::$safe_line"
+            done < <(grep -E '^(FAILURE:|\* What went wrong:|e: |error: |Caused by:|> Task .* FAILED)' build/ci/gradle-debug-gate.log | tail -n 20)
+          fi
+          exit "$gradle_status"
+
+      - name: Upload Gradle diagnostic log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nux-fork-gradle-debug-gate-log
+          path: build/ci/gradle-debug-gate.log
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload debug APK
         if: success()
