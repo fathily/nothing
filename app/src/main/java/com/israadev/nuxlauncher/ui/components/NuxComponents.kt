@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -123,6 +125,53 @@ fun NuxButton(
         ) {
             content()
         }
+    }
+}
+
+/**
+ * Compatibility overload for upstream/fork dialog call sites that use a text/icon button API.
+ * Keeps the slot-based NuxButton as the canonical implementation while avoiding duplicate UI code.
+ */
+@Composable
+fun NuxButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    isOutlined: Boolean = false,
+    backgroundColor: Color = if (isOutlined) Color.Transparent else NuxColors.ForestGreen,
+    contentColor: Color = if (isOutlined) NuxColors.ForestGreen else Color.White,
+    borderColor: Color = if (isOutlined) NuxColors.ForestGreen.copy(alpha = 0.55f) else NuxColors.CardBorder,
+    cornerRadius: Dp = (14.dp).resp(),
+    contentPadding: PaddingValues = PaddingValues(horizontal = (12.dp).resp(), vertical = (6.dp).resp())
+) {
+    NuxButton(
+        onClick = onClick,
+        modifier = modifier,
+        backgroundColor = backgroundColor,
+        contentColor = contentColor,
+        borderColor = borderColor,
+        enabled = enabled,
+        cornerRadius = cornerRadius,
+        contentPadding = contentPadding
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size((14.dp).resp())
+            )
+            Spacer(modifier = Modifier.width((6.dp).resp()))
+        }
+        Text(
+            text = text,
+            color = contentColor,
+            fontSize = (10.sp).resp(),
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }
 

@@ -45,6 +45,48 @@ object CrashUtils {
         }
     }
 
+    fun getSuggestions(exitCode: Int, isSignal: Boolean): List<String> {
+        return when {
+            isSignal && exitCode == 11 -> listOf(
+                "Ganti renderer terlebih dahulu, misalnya dari Zink/VirGL ke GL4ES atau sebaliknya.",
+                "Turunkan versi OpenGL/Mesa atau matikan shader pack yang sedang aktif.",
+                "Coba Java runtime lain yang cocok dengan versi Minecraft instance ini.",
+                "Jika memakai mod native, nonaktifkan mod terbaru lalu jalankan ulang."
+            )
+            isSignal && exitCode == 6 -> listOf(
+                "Periksa log native untuk pesan assertion sebelum abort.",
+                "Ganti renderer atau matikan opsi grafis eksperimental.",
+                "Pastikan file runtime dan native library sesuai ABI perangkat."
+            )
+            isSignal -> listOf(
+                "Periksa bagian terakhir log lengkap untuk library atau driver yang memicu sinyal fatal.",
+                "Coba renderer, Java runtime, dan resolusi yang lebih konservatif.",
+                "Nonaktifkan shader/resource pack berat lalu ulangi launch."
+            )
+            exitCode == 1 -> listOf(
+                "Baca stacktrace Java di log lengkap, biasanya mod atau dependency yang tidak cocok disebut di sana.",
+                "Pastikan versi modloader dan versi Minecraft instance sudah sesuai.",
+                "Nonaktifkan mod yang terakhir ditambahkan lalu jalankan ulang instance."
+            )
+            exitCode == 137 || exitCode == 9 -> listOf(
+                "Kurangi alokasi RAM dan render distance agar sistem tidak menghentikan proses.",
+                "Tutup aplikasi lain sebelum menjalankan Minecraft.",
+                "Pakai resolusi lebih kecil dan matikan shader pack berat."
+            )
+            exitCode == 130 || exitCode == 15 -> listOf(
+                "Proses tampaknya dihentikan oleh pengguna atau sistem, bukan crash internal Minecraft.",
+                "Jika ini terjadi sendiri, periksa apakah Android membatasi aplikasi di background.",
+                "Jalankan ulang dengan mode hemat resource."
+            )
+            else -> listOf(
+                "Periksa log lengkap untuk pesan error pertama sebelum proses keluar.",
+                "Coba jalankan instance tanpa mod, shader, dan resource pack tambahan.",
+                "Ganti Java runtime atau renderer jika error terjadi sebelum layar game muncul.",
+                "Jika error berulang, bagikan log lengkap, bukan screenshot."
+            )
+        }
+    }
+
     fun shareLogFile(context: Context, file: File) {
         try {
             if (!file.exists()) {

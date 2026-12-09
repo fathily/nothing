@@ -87,6 +87,11 @@ object MCLogsUploader {
     }
 
     /**
+     * Mengunggah file log ke mclo.gs. Compatibility overload for existing crash dialog call sites.
+     */
+    suspend fun uploadLog(file: File): Result<String> = uploadLogFile(file)
+
+    /**
      * Mengunggah file log ke mclo.gs
      */
     suspend fun uploadLogFile(file: File): Result<String> {
