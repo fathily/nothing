@@ -11,8 +11,10 @@ import org.junit.Test
 class LanguagePackParityTest {
     @Test
     fun englishAndIndonesianPacksAreCompleteAndHaveMatchingKeys() {
-        val english = readPack("en-US.json")
-        val indonesian = readPack("id-ID.json")
+        val englishFile = findPack("en-US.json")
+        val indonesianFile = findPack("id-ID.json")
+        val english = parsePack(englishFile)
+        val indonesian = parsePack(indonesianFile)
 
         assertMetaCode(english, "en-US")
         assertMetaCode(indonesian, "id-ID")
@@ -24,6 +26,14 @@ class LanguagePackParityTest {
             "English language pack is unexpectedly incomplete: ${englishKeys.size} leaf keys",
             englishKeys.size >= MINIMUM_TRANSLATION_KEYS
         )
+        assertTrue(
+            "English full language asset was truncated: ${englishFile.readLines().size} lines",
+            englishFile.readLines().size >= MINIMUM_ASSET_LINES
+        )
+        assertTrue(
+            "Indonesian full language asset was truncated: ${indonesianFile.readLines().size} lines",
+            indonesianFile.readLines().size >= MINIMUM_ASSET_LINES
+        )
         assertEquals(
             "English and Indonesian language packs must expose identical translation keys",
             englishKeys,
@@ -34,7 +44,7 @@ class LanguagePackParityTest {
         }
     }
 
-    private fun readPack(name: String): JsonObject {
+    private fun findPack(name: String): File {
         val candidates = listOf(
             File("src/main/assets/lang/$name"),
             File("app/src/main/assets/lang/$name")
@@ -44,8 +54,11 @@ class LanguagePackParityTest {
             "Missing language pack: ${candidates.joinToString { it.path }}",
             file != null
         )
-        return JsonParser.parseString(requireNotNull(file).readText()).asJsonObject
+        return requireNotNull(file)
     }
+
+    private fun parsePack(file: File): JsonObject =
+        JsonParser.parseString(file.readText()).asJsonObject
 
     private fun assertMetaCode(pack: JsonObject, expected: String) {
         assertEquals(expected, pack.getAsJsonObject("_meta").get("code").asString)
@@ -69,7 +82,10 @@ class LanguagePackParityTest {
     }
 
     private companion object {
-        const val MINIMUM_TRANSLATION_KEYS = 400
+        // The upstream assets are roughly 465 source lines and contain well over 350 leaf values.
+        // Both checks catch a compact placeholder without pretending source lines equal key count.
+        const val MINIMUM_TRANSLATION_KEYS = 350
+        const val MINIMUM_ASSET_LINES = 450
 
         val REQUIRED_KEYS = setOf(
             "ai.title",
