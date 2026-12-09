@@ -1,18 +1,15 @@
 package com.israadev.nuxlauncher.core.network
 
 import com.israadev.nuxlauncher.BuildConfig
+import okhttp3.Request
 
 /**
- * Konfigurasi Endpoint Server Nux Launcher.
- *
- * Nilai dasar diambil dari BuildConfig.SERVER_BASE_URL yang diinjeksi saat build
- * dari file `local.properties` (properti: `nux.server.url`).
- *
- * Jika proyek di-clone tanpa local.properties, nilai SERVER_BASE_URL akan kosong (""),
- * sehingga endpoint private produksi tidak bocor ke publik atau disalahgunakan di fork publik.
+ * Central network configuration. Private endpoints and keys are injected at build time;
+ * standalone builds keep local launcher functions and use the fork release feed for updates.
  */
 object NuxConfig {
     val SERVER_BASE_URL: String = BuildConfig.SERVER_BASE_URL.trim().trimEnd('/')
+    val SERVER_API_KEY: String = BuildConfig.SERVER_API_KEY.trim()
 
     val isConfigured: Boolean
         get() = SERVER_BASE_URL.isNotBlank()
@@ -26,28 +23,22 @@ object NuxConfig {
     val LIVEKIT_TOKEN_URL: String
         get() = if (isConfigured) "$SERVER_BASE_URL/livekit/token" else ""
 
-    /** NUX backend update endpoint, with official NUX GitHub Releases as public-fork fallback. */
     val UPDATE_ENDPOINT: String
         get() = if (isConfigured) "$SERVER_BASE_URL/getAndroidVersion" else OFFICIAL_UPDATE_ENDPOINT
 
     const val OFFICIAL_UPDATE_ENDPOINT =
-        "https://api.github.com/repos/IsraaDeveloper/nuxlabs/releases/latest"
+        "https://api.github.com/repos/fathily/nothing/releases/latest"
 
     val BUY_KEY_URL: String
         get() = if (isConfigured) "$SERVER_BASE_URL/android-key" else ""
 
-    /**
-     * Menghasilkan URL download lengkap.
-     * Jika URL sudah absolut (http/https), dikembalikan langsung.
-     * Jika relatif, digabungkan dengan SERVER_BASE_URL.
-     */
-    fun getDownloadUrl(relativeOrAbsolute: String): String {
-        if (relativeOrAbsolute.startsWith("http://", ignoreCase = true) ||
-            relativeOrAbsolute.startsWith("https://", ignoreCase = true)
-        ) {
-            return relativeOrAbsolute
+    fun applyAuthHeaders(builder: Request.Builder, includeJsonContentType: Boolean = false): Request.Builder {
+        if (SERVER_API_KEY.isNotBlank()) {
+            builder.header("X-API-Key", SERVER_API_KEY)
         }
-        val cleanPath = relativeOrAbsolute.removePrefix("/")
-        return if (isConfigured) "$SERVER_BASE_URL/$cleanPath" else ""
+        if (includeJsonContentType) {
+            builder.header("Content-Type", "application/json")
+        }
+        return builder
     }
 }
