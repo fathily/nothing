@@ -1,0 +1,8 @@
+{
+  "_meta": {"code": "id-ID", "name": "Bahasa Indonesia", "flag": "🇮🇩", "author": "NUX Team"},
+  "app_name": "NUX Launcher",
+  "common": {"ok": "OK", "cancel": "Batal", "save": "Simpan", "close": "Tutup", "back": "Kembali", "next": "Selanjutnya »", "finish": "Selesai", "delete": "Hapus", "edit": "Ubah", "refresh": "Muat Ulang", "loading": "Memuat...", "search": "Cari...", "clear": "Bersihkan", "copy": "Salin", "copied": "Disalin ke papan klip!", "confirm": "Konfirmasi", "success": "Berhasil", "error": "Terjadi Kesalahan", "warning": "Peringatan", "info": "Informasi", "enabled": "Aktif", "disabled": "Nonaktif", "retry": "Coba Lagi", "all": "Semua", "apply": "Terapkan", "reset": "Atur Ulang", "status": "Status", "version": "Versi", "manage": "Kelola", "action": "Tindakan", "select": "Pilih", "browse": "Jelajahi", "installed": "Terpasang", "details": "Detail", "install": "Pasang", "uninstall": "Copot", "coming_soon": "Segera hadir di perangkat mobile!", "previous": "« Sebelumnya", "unlimited": "TANPA BATAS"},
+  "sidebar": {"home": "Dashboard", "accounts": "Akun", "settings": "Pengaturan", "mods": "Mod & Addon", "ai": "Asisten AI", "friends": "Teman & Suara", "about": "Tentang"},
+  "settings": {"title": "PENGATURAN", "language_label": "Bahasa Aplikasi", "language_desc": "Pilih bahasa antarmuka NUX Launcher", "btn_save_settings": "SIMPAN PENGATURAN"},
+  "announcement": {"title": "Pemberitahuan", "click_to_open": "Klik untuk membuka tautan", "open_link": "Buka Tautan", "understand_close": "Mengerti & Tutup", "no_content": "(Tidak ada pesan tambahan)"}
+}
