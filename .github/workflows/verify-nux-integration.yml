@@ -2,6 +2,17 @@ name: Verify NUX Fork Integration
 
 on:
   push:
+    branches:
+      - main
+      - feature/upstream-sync-v1.1.6
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/verify-nux-integration.yml'
+  pull_request:
     branches: [main]
     paths:
       - 'app/**'
@@ -21,7 +32,7 @@ concurrency:
 
 jobs:
   build-debug:
-    name: Build Android debug APK
+    name: Test and build Android debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout fork
@@ -39,8 +50,8 @@ jobs:
       - name: Grant Gradle wrapper permission
         run: chmod +x ./gradlew
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Run unit tests and build debug APK
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
       - name: Upload debug APK
         if: success()
