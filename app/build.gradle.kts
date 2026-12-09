@@ -23,6 +23,7 @@ fun buildConfigString(value: String): String =
 
 val rawServerUrl = propertyOrEnv("nux.server.url", "NUX_SERVER_URL")
 val rawServerApiKey = propertyOrEnv("nux.server.api.key", "NUX_SERVER_API_KEY")
+val rawAnnouncementUrl = propertyOrEnv("nux.announcement.url", "NUX_ANNOUNCEMENT_URL")
 val rawAiApiKey = propertyOrEnv("nux.ai.api.key", "NUX_AI_API_KEY")
 val rawAiApiKey2 = propertyOrEnv("nux.ai.api.key2", "NUX_AI_API_KEY_2")
 val rawAiApiKey3 = propertyOrEnv("nux.ai.api.key3", "NUX_AI_API_KEY_3")
@@ -43,6 +44,7 @@ android {
 
         buildConfigField("String", "SERVER_BASE_URL", buildConfigString(rawServerUrl))
         buildConfigField("String", "SERVER_API_KEY", buildConfigString(rawServerApiKey))
+        buildConfigField("String", "ANNOUNCEMENT_BASE_URL", buildConfigString(rawAnnouncementUrl))
         buildConfigField("String", "DEFAULT_AI_API_KEY", buildConfigString(rawAiApiKey))
         buildConfigField("String", "DEFAULT_AI_API_KEY_2", buildConfigString(rawAiApiKey2))
         buildConfigField("String", "DEFAULT_AI_API_KEY_3", buildConfigString(rawAiApiKey3))
