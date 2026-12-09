@@ -10,7 +10,7 @@ import org.junit.Test
 
 class LanguagePackParityTest {
     @Test
-    fun englishAndIndonesianPacksAreValidAndHaveMatchingKeys() {
+    fun englishAndIndonesianPacksAreCompleteAndHaveMatchingKeys() {
         val english = readPack("en-US.json")
         val indonesian = readPack("id-ID.json")
 
@@ -20,12 +20,18 @@ class LanguagePackParityTest {
         val englishKeys = flattenLeafKeys(english)
         val indonesianKeys = flattenLeafKeys(indonesian)
 
-        assertTrue("English language pack must not be empty", englishKeys.isNotEmpty())
+        assertTrue(
+            "English language pack is unexpectedly incomplete: ${englishKeys.size} leaf keys",
+            englishKeys.size >= MINIMUM_TRANSLATION_KEYS
+        )
         assertEquals(
             "English and Indonesian language packs must expose identical translation keys",
             englishKeys,
             indonesianKeys
         )
+        REQUIRED_KEYS.forEach { key ->
+            assertTrue("Required translation key is missing: $key", key in englishKeys)
+        }
     }
 
     private fun readPack(name: String): JsonObject {
@@ -60,5 +66,20 @@ class LanguagePackParityTest {
             flattenLeafKeys(value, path, keys)
         }
         return keys
+    }
+
+    private companion object {
+        const val MINIMUM_TRANSLATION_KEYS = 400
+
+        val REQUIRED_KEYS = setOf(
+            "ai.title",
+            "announcement.title",
+            "accounts.tab_offline",
+            "controls.title",
+            "dialogs.about_license_notice",
+            "ingame.settings_title",
+            "recorder.title",
+            "settings.vsync_zink_label"
+        )
     }
 }
