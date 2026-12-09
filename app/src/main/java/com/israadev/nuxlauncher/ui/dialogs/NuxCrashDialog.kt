@@ -276,343 +276,572 @@ fun NuxCrashDialog(
                                         fontSize = 11.sp
                                     )
                                     if (crashInfo.fullLogPath.isNotBlank()) {
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = crashInfo.fullLogPath,
-                                            color = Color(0xFF71717A),
-                                            fontSize = 8.sp,
-                                            maxLines = 1
-                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFF0F0A0D))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Log: ${File(crashInfo.fullLogPath).name}",
+                                                color = Color(0xFF9CA3AF),
+                                                fontSize = 9.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
                                     }
                                 }
 
-                                // 2. Exit Code Explanation
+                                // 2. Root Cause & Process Termination Status Card
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(innerShape)
-                                        .background(Color(0xFF1C1318))
-                                        .border(1.dp, Color(0x1AFFFFFF), innerShape)
+                                        .background(Color(0xFF261017))
+                                        .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.45f), innerShape)
                                         .padding(10.dp)
                                 ) {
-                                    Text(
-                                        text = "DIAGNOSIS OTOMATIS",
-                                        color = Color(0xFFA1A1AA),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 8.5.sp,
-                                        letterSpacing = 0.8.sp
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("⚠️", fontSize = 11.sp)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "DIAGNOSA KELUAR SISTEM",
+                                            color = Color(0xFFFDA4AF),
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.sp,
+                                            letterSpacing = 0.8.sp
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = exitDetailMessage,
-                                        color = Color(0xFFE4E4E7),
-                                        fontSize = 10.5.sp,
-                                        lineHeight = 15.sp
+                                        color = Color(0xFFF4F4F5),
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
 
-                                // 3. Suggested Actions
+                                // 3. Analysis Note Card
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(innerShape)
-                                        .background(Color(0xFF1C1318))
+                                        .background(Color(0xFF140E13))
                                         .border(1.dp, Color(0x1AFFFFFF), innerShape)
-                                        .padding(10.dp)
+                                        .padding(9.dp)
                                 ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("💡", fontSize = 11.sp)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "SOLUSI & SARAN PEMULIHAN",
+                                            color = Color(0xFFA1A1AA),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 8.5.sp,
+                                            letterSpacing = 0.8.sp
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "SARAN PERBAIKAN",
-                                        color = Color(0xFFA1A1AA),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 8.5.sp,
-                                        letterSpacing = 0.8.sp
+                                        text = CrashUtils.CRASH_LOG_NOTE,
+                                        color = Color(0xFF71717A),
+                                        fontSize = 9.sp,
+                                        lineHeight = 13.sp
                                     )
-                                    Spacer(modifier = Modifier.height(5.dp))
-                                    val suggestions = CrashUtils.getSuggestions(crashInfo.exitCode, crashInfo.isSignal)
-                                    suggestions.forEachIndexed { index, suggestion ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 1.5.dp),
-                                            verticalAlignment = Alignment.Top
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .padding(top = 4.dp)
-                                                    .size(5.dp)
-                                                    .background(Color(0xFFF43F5E), CircleShape)
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Action Buttons
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                // Primary Action: Upload to mclo.gs
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (uploadSuccessUrl != null) Brush.horizontalGradient(
+                                                listOf(Color(0xFF059669), Color(0xFF10B981))
+                                            ) else Brush.horizontalGradient(
+                                                listOf(Color(0xFFBE123C), Color(0xFFE11D48))
+                                            )
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (uploadSuccessUrl != null) Color(0x6634D399) else Color(0x66FDA4AF),
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable {
+                                            if (isUploading) return@clickable
+                                            if (uploadSuccessUrl != null) {
+                                                try {
+                                                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uploadSuccessUrl)).apply {
+                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                    context.startActivity(browserIntent)
+                                                } catch (_: Exception) {}
+                                                return@clickable
+                                            }
+
+                                            isUploading = true
+                                            coroutineScope.launch {
+                                                val result = if (logFile.exists()) {
+                                                    MCLogsUploader.uploadLogFile(logFile)
+                                                } else {
+                                                    MCLogsUploader.uploadLog(crashInfo.logSnippet)
+                                                }
+                                                isUploading = false
+                                                result.fold(
+                                                    onSuccess = { url ->
+                                                        uploadSuccessUrl = url
+                                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                        clipboard.setPrimaryClip(ClipData.newPlainText("mclo.gs link", url))
+                                                        Toast.makeText(context, "Log berhasil diunggah & tautan disalin!", Toast.LENGTH_LONG).show()
+                                                        try {
+                                                            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                            }
+                                                            context.startActivity(browserIntent)
+                                                        } catch (_: Exception) {}
+                                                    },
+                                                    onFailure = { err ->
+                                                        Toast.makeText(context, "Gagal mengunggah: ${err.message}", Toast.LENGTH_LONG).show()
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        if (isUploading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(13.dp),
+                                                color = Color.White,
+                                                strokeWidth = 1.5.dp
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = suggestion,
-                                                color = Color(0xFFD4D4D8),
-                                                fontSize = 10.sp,
-                                                lineHeight = 14.sp
+                                                text = "MENGUNGGAH LOG...",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 11.sp
+                                            )
+                                        } else if (uploadSuccessUrl != null) {
+                                            Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "BUKA TAUTAN MCLO.GS",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 11.sp
+                                            )
+                                        } else {
+                                            Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "UNGGAH TAUTAN LOG (MCLO.GS)",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 11.sp
                                             )
                                         }
                                     }
                                 }
-                            }
 
-                            // Bottom Action Buttons
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                NuxButton(
-                                    text = if (isUploading) "MENGUNGGAH..." else "BAGIKAN LOG",
-                                    onClick = {
-                                        if (!isUploading) {
-                                            isUploading = true
-                                            coroutineScope.launch {
-                                                try {
-                                                    val result = MCLogsUploader.uploadLog(logFile)
-                                                    result.onSuccess { url ->
-                                                        uploadSuccessUrl = url
-                                                        copyToClipboard(context, url)
-                                                        Toast.makeText(context, "URL log berhasil disalin!", Toast.LENGTH_SHORT).show()
-                                                    }.onFailure { e ->
-                                                        Toast.makeText(context, "Gagal upload: ${e.message}", Toast.LENGTH_LONG).show()
-                                                    }
-                                                } finally {
-                                                    isUploading = false
-                                                }
-                                            }
-                                        }
-                                    },
-                                    icon = if (isUploading) null else Icons.Default.CloudUpload,
-                                    modifier = Modifier.weight(1f),
-                                    enabled = !isUploading
-                                )
-                                NuxButton(
-                                    text = "BUKA FILE LOG",
-                                    onClick = {
-                                        if (logFile.exists()) {
-                                            try {
-                                                val uri = androidx.core.content.FileProvider.getUriForFile(
-                                                    context,
-                                                    "${context.packageName}.fileprovider",
-                                                    logFile
-                                                )
-                                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                    setDataAndType(uri, "text/plain")
-                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                }
-                                                context.startActivity(Intent.createChooser(intent, "Buka dengan"))
-                                            } catch (e: Exception) {
-                                                Toast.makeText(context, "Tidak ada aplikasi yang mendukung", Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                    },
-                                    icon = Icons.Default.OpenInNew,
-                                    modifier = Modifier.weight(1f),
-                                    isOutlined = true
-                                )
-                            }
-
-                            if (uploadSuccessUrl != null) {
+                                // Secondary Actions Row
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 5.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF064E3B).copy(alpha = 0.3f))
-                                        .padding(horizontal = 7.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text("✓ Tautan log disalin ke clipboard", color = Color(0xFF6EE7B7), fontSize = 8.5.sp)
+                                    // Bagikan
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF1E1419))
+                                            .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(8.dp))
+                                            .clickable { CrashUtils.shareLogFile(context, logFile) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(imageVector = Icons.Default.Share, contentDescription = null, tint = Color(0xFFA1A1AA), modifier = Modifier.size(12.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "BAGIKAN",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+
+                                    // Salin
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF1E1419))
+                                            .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("Crash Log", crashInfo.logSnippet))
+                                                Toast.makeText(context, "Log disalin ke clipboard!", Toast.LENGTH_SHORT).show()
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, tint = Color(0xFFA1A1AA), modifier = Modifier.size(12.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "SALIN",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+
+                                    // Tutup
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(0.9f)
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF27272A))
+                                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
+                                            .clickable { onDismiss() },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "TUTUP",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 10.sp
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
                     // ==========================================
-                    // RIGHT COLUMN: AI Analysis or Raw Log
+                    // RIGHT COLUMN: AI Crash Analyst (Realtime Streaming)
                     // ==========================================
+                    val effectiveModel = com.israadev.nuxlauncher.core.crash.AICrashAnalyzer.getEffectiveModel(settings)
+                    val activeAiText = when (val s = aiState) {
+                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming -> s.fullText
+                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Completed -> s.fullText
+                        else -> ""
+                    }
+
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1.2f)
                             .fillMaxHeight()
                             .clip(cardShape)
-                            .background(Color(0xFF140D11))
-                            .border(1.dp, Color(0x26F43F5E), cardShape)
+                            .background(Color(0xFF080B11))
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0x3310B981),
+                                        Color(0x2238BDF8),
+                                        Color(0x2210B981)
+                                    )
+                                ),
+                                cardShape
+                            )
                             .padding(10.dp)
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // Header + Toggle Tabs
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
-                                    Text(
-                                        text = if (rightViewMode == "ai") "ANALISIS AI" else "LOG MENTAH",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 11.sp,
-                                        letterSpacing = 0.7.sp
-                                    )
-                                    Text(
-                                        text = if (rightViewMode == "ai") "Diagnosis cerdas & solusi" else "Output konsol lengkap",
-                                        color = Color(0xFF71717A),
-                                        fontSize = 8.sp
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF063E3A))
+                                            .border(1.dp, Color(0x4D34D399), RoundedCornerShape(6.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("✦", color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.Black)
+                                    }
+                                    Spacer(modifier = Modifier.width(7.dp))
+                                    Column {
+                                        Text(
+                                            text = "NUX AI CRASH ANALYST",
+                                            color = Color(0xFF6EE7B7),
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.5.sp,
+                                            letterSpacing = 0.8.sp
+                                        )
+                                        Text(
+                                            text = "Model: $effectiveModel",
+                                            color = Color(0xFF64748B),
+                                            fontSize = 7.5.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
                                 }
 
-                                // Tab Switcher
+                                // Online badge
                                 Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF21151B))
-                                        .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(6.dp))
-                                        .padding(2.dp)
+                                        .background(Color(0x2610B981))
+                                        .border(1.dp, Color(0x4D10B981), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
                                 ) {
-                                    listOf("ai" to "AI", "raw" to "RAW").forEach { (mode, label) ->
-                                        val selected = rightViewMode == mode
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(if (selected) Color(0xFFF43F5E) else Color.Transparent)
-                                                .clickable { rightViewMode = mode }
-                                                .padding(horizontal = 9.dp, vertical = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                color = if (selected) Color.White else Color(0xFF71717A),
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 8.sp
-                                            )
-                                        }
-                                    }
+                                    Box(Modifier.size(5.dp).background(Color(0xFF34D399), CircleShape))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ONLINE", color = Color(0xFF34D399), fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Content Area
+                            // Log/AI Content Area
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
                                     .clip(innerShape)
-                                    .background(Color(0xFF0B080A))
-                                    .border(1.dp, Color(0x26FFFFFF), innerShape)
+                                    .background(Color(0xFF05070A))
+                                    .border(1.dp, Color(0x1AFFFFFF), innerShape)
                             ) {
-                                if (rightViewMode == "raw") {
-                                    // Raw Log View
-                                    val rawText = remember(logFile.absolutePath) {
-                                        try {
-                                            if (logFile.exists()) logFile.readText().takeLast(50_000)
-                                            else crashInfo.logSnippet
-                                        } catch (e: Exception) {
-                                            crashInfo.logSnippet
+                                when (val state = aiState) {
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Idle -> {
+                                        // Show raw log with analyze button overlay
+                                        Column(modifier = Modifier.fillMaxSize()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(Color(0xFF0D1117))
+                                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                repeat(3) { i ->
+                                                    Box(
+                                                        Modifier
+                                                            .padding(end = 4.dp)
+                                                            .size(6.dp)
+                                                            .background(
+                                                                when (i) {
+                                                                    0 -> Color(0xFFEF4444)
+                                                                    1 -> Color(0xFFF59E0B)
+                                                                    else -> Color(0xFF22C55E)
+                                                                },
+                                                                CircleShape
+                                                            )
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("crash_report.log", color = Color(0xFF64748B), fontSize = 7.5.sp, fontFamily = FontFamily.Monospace)
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .weight(1f)
+                                                    .verticalScroll(rememberScrollState())
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(8.dp)
+                                            ) {
+                                                Text(
+                                                    text = crashInfo.logSnippet.ifBlank { "Memuat log crash..." },
+                                                    color = Color(0xFF64748B),
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 7.sp,
+                                                    lineHeight = 10.sp,
+                                                    softWrap = false
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(34.dp)
+                                                    .background(Brush.horizontalGradient(listOf(Color(0xFF065F46), Color(0xFF0D9488))))
+                                                    .clickable { runAiAnalysis() },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("✦", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("ANALISIS DENGAN AI", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
+                                                }
+                                            }
                                         }
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .horizontalScroll(rememberScrollState())
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(10.dp)
-                                    ) {
-                                        Text(
-                                            text = rawText,
-                                            color = Color(0xFFA1A1AA),
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 8.sp,
-                                            lineHeight = 11.sp,
-                                            softWrap = false
-                                        )
+
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Connecting -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = Color(0xFF34D399),
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            Text(
+                                                "MENGHUBUNGI AI...",
+                                                color = Color(0xFF6EE7B7),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 9.sp,
+                                                letterSpacing = 1.sp
+                                            )
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                "Menganalisis pola crash dan mencari solusi",
+                                                color = Color(0xFF475569),
+                                                fontSize = 8.sp
+                                            )
+                                        }
                                     }
-                                } else {
-                                    // AI Analysis View
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .verticalScroll(rememberScrollState())
-                                            .padding(12.dp)
-                                    ) {
-                                        when (val state = aiState) {
-                                            is com.israadev.nuxlauncher.core.crash.AIStreamState.Idle -> {
-                                                Box(
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Column(
-                                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                                    ) {
-                                                        Text("✦", color = Color(0xFFF43F5E), fontSize = 22.sp)
-                                                        Text(
-                                                            text = "AI siap menganalisis crash ini",
-                                                            color = Color(0xFFA1A1AA),
-                                                            fontSize = 10.sp
-                                                        )
-                                                        NuxButton(
-                                                            text = "MULAI ANALISIS",
-                                                            onClick = { runAiAnalysis() },
-                                                            icon = Icons.Default.Refresh
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            is com.israadev.nuxlauncher.core.crash.AIStreamState.Connecting -> {
-                                                Row(
-                                                    modifier = Modifier.padding(8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(14.dp),
-                                                        strokeWidth = 2.dp,
-                                                        color = Color(0xFFF43F5E)
+
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming,
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Completed -> {
+                                        val displayText = activeAiText
+                                        Column(modifier = Modifier.fillMaxSize()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(Color(0xFF0D1117))
+                                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Box(Modifier.size(5.dp).background(Color(0xFF34D399), CircleShape))
+                                                    Spacer(Modifier.width(5.dp))
+                                                    Text(
+                                                        if (state is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming) "AI SEDANG MENULIS..." else "ANALISIS SELESAI",
+                                                        color = Color(0xFF6EE7B7),
+                                                        fontSize = 7.5.sp,
+                                                        fontWeight = FontWeight.Bold
                                                     )
-                                                    Text("Menghubungi AI...", color = Color(0xFFA1A1AA), fontSize = 9.sp)
                                                 }
-                                            }
-                                            is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming -> {
-                                                Text(
-                                                    text = state.fullText + if (isCursorBlinkVisible) "▋" else "",
-                                                    color = Color(0xFFE4E4E7),
-                                                    fontSize = 10.sp,
-                                                    lineHeight = 15.sp
+                                                Icon(
+                                                    imageVector = Icons.Default.ContentCopy,
+                                                    contentDescription = "Salin Analisis",
+                                                    tint = Color(0xFF64748B),
+                                                    modifier = Modifier
+                                                        .size(13.dp)
+                                                        .clickable {
+                                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                            clipboard.setPrimaryClip(ClipData.newPlainText("AI Analysis", displayText))
+                                                            Toast.makeText(context, "Analisis disalin!", Toast.LENGTH_SHORT).show()
+                                                        }
                                                 )
                                             }
-                                            is com.israadev.nuxlauncher.core.crash.AIStreamState.Completed -> {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .weight(1f)
+                                                    .verticalScroll(rememberScrollState())
+                                                    .padding(10.dp)
+                                            ) {
                                                 Text(
-                                                    text = state.fullText,
-                                                    color = Color(0xFFE4E4E7),
-                                                    fontSize = 10.sp,
-                                                    lineHeight = 15.sp
+                                                    text = displayText + if (state is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming && isCursorBlinkVisible) "▊" else "",
+                                                    color = Color(0xFFD1FAE5),
+                                                    fontSize = 9.sp,
+                                                    lineHeight = 13.5.sp,
+                                                    fontFamily = FontFamily.Monospace
                                                 )
                                             }
-                                            is com.israadev.nuxlauncher.core.crash.AIStreamState.Error -> {
-                                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                                    Text(
-                                                        text = "⚠ ANALISIS GAGAL",
-                                                        color = Color(0xFFFCA5A5),
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 9.sp
-                                                    )
-                                                    Text(
-                                                        text = state.errorMessage,
-                                                        color = Color(0xFFA1A1AA),
-                                                        fontSize = 9.sp
-                                                    )
-                                                    NuxButton(
-                                                        text = "COBA LAGI",
-                                                        onClick = { runAiAnalysis() },
-                                                        icon = Icons.Default.Refresh,
-                                                        isOutlined = true
-                                                    )
-                                                }
+                                        }
+                                    }
+
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Error -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(14.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text("⚠", color = Color(0xFFF87171), fontSize = 26.sp)
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                "ANALISIS GAGAL",
+                                                color = Color(0xFFFCA5A5),
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 10.sp
+                                            )
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(
+                                                state.errorMessage,
+                                                color = Color(0xFF9CA3AF),
+                                                fontSize = 8.5.sp,
+                                                lineHeight = 12.sp
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .background(Color(0xFF1F2937))
+                                                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(7.dp))
+                                                    .clickable { runAiAnalysis() }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Default.Refresh, null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("COBA LAGI", color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
                                 }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // AI Footer Bar
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(26.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFF0D1117))
+                                    .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(7.dp))
+                                    .padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("◆", color = Color(0xFF34D399), fontSize = 6.sp)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "Analisis berdasarkan log crash aktual",
+                                        color = Color(0xFF475569),
+                                        fontSize = 7.sp
+                                    )
+                                }
+                                Text(
+                                    "NUX AI · BETA",
+                                    color = Color(0xFF374151),
+                                    fontSize = 6.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.5.sp
+                                )
                             }
                         }
                     }
@@ -620,10 +849,4 @@ fun NuxCrashDialog(
             }
         }
     }
-}
-
-private fun copyToClipboard(context: Context, text: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clip = ClipData.newPlainText("NUX Log URL", text)
-    clipboard.setPrimaryClip(clip)
 }
