@@ -13,6 +13,7 @@ import okhttp3.Request
 object NuxConfig {
     val SERVER_BASE_URL: String = BuildConfig.SERVER_BASE_URL.trim().trimEnd('/')
     val SERVER_API_KEY: String = BuildConfig.SERVER_API_KEY.trim()
+    val ANNOUNCEMENT_BASE_URL: String = BuildConfig.ANNOUNCEMENT_BASE_URL.trim().trimEnd('/')
 
     val isConfigured: Boolean
         get() = SERVER_BASE_URL.isNotBlank()
@@ -66,6 +67,6 @@ object NuxConfig {
             return candidate
         }
         if (!isConfigured || candidate.isBlank()) return ""
-        return "$SERVER_BASE_URL/${candidate.removePrefix("/")}" 
+        return "$SERVER_BASE_URL/${candidate.removePrefix("/")}"
     }
 }
