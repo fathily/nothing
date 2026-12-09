@@ -65,11 +65,52 @@ object AICrashAnalyzer {
         }
     }
 
+    /**
+     * Compatibility entry point used by the existing crash dialog.
+     *
+     * Keeps the dialog-facing API intact while using the credential-safe analyzer
+     * implementation. Crash metadata and the in-memory snippet remain available
+     * when a report or latest-log file cannot be read.
+     */
+    fun analyzeCrashStreaming(
+        crashInfo: GameCrashInfo,
+        settings: LauncherSettings?
+    ): Flow<AIStreamState> {
+        val effectiveSettings = settings ?: LauncherSettings()
+        val crashFile = crashInfo.crashReportPath
+            ?.takeIf { it.isNotBlank() }
+            ?.let { File(it) }
+        val latestLogFile = crashInfo.fullLogPath
+            .takeIf { it.isNotBlank() }
+            ?.let { File(it) }
+        val crashContent = buildString {
+            appendLine("Exit code: ${crashInfo.exitCode}")
+            appendLine("Signal: ${crashInfo.isSignal}")
+            appendLine("Status: ${crashInfo.getStatusBadgeText()}")
+            appendLine("Message: ${crashInfo.getMainMessage()}")
+            if (crashInfo.logSnippet.isNotBlank()) {
+                appendLine("\n===== Captured log snippet =====")
+                appendLine(crashInfo.logSnippet)
+            }
+            append(buildCrashContent(crashFile, latestLogFile, null))
+        }.takeLast(50_000)
+
+        return analyzeCrashStreamingContent(effectiveSettings, crashContent)
+    }
+
     fun analyzeCrashStreaming(
         settings: LauncherSettings,
         crashFile: File?,
         latestLogFile: File?,
         hsErrFile: File? = null
+    ): Flow<AIStreamState> = analyzeCrashStreamingContent(
+        settings = settings,
+        crashContent = buildCrashContent(crashFile, latestLogFile, hsErrFile)
+    )
+
+    private fun analyzeCrashStreamingContent(
+        settings: LauncherSettings,
+        crashContent: String
     ): Flow<AIStreamState> = flow {
         val apiKey = resolveApiKey(settings)
         if (apiKey == null) {
@@ -80,7 +121,6 @@ object AICrashAnalyzer {
         emit(AIStreamState.Connecting)
         try {
             val systemInfo = collectSystemInfo(settings)
-            val crashContent = buildCrashContent(crashFile, latestLogFile, hsErrFile)
             val prompt = buildAnalysisPrompt(systemInfo, crashContent)
             val fullText = extractResponseContent(executeChatRequest(apiKey, settings.aiModel, prompt))
             emit(AIStreamState.Streaming(fullText, fullText))
