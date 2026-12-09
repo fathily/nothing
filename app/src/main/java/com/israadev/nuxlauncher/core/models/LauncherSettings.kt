@@ -32,7 +32,10 @@ data class LauncherSettings(
     val vsyncInZink: Boolean = false,
 
     // Hero Banner Animation
-    val heroAnimationEnabled: Boolean = true,
+    val heroAnimationEnabled: Boolean = false,
+    val heroAnimationVideoPath: String = "",
+    val heroAnimationRotation: Int = 0,
+    // Compatibility for upstream/future callers that may still use URI naming.
     val heroAnimationUri: String = "",
 
     // Advanced Launcher Options
