@@ -45,6 +45,10 @@ object AICrashAnalyzer {
 
     private val gson = Gson()
 
+    /** Returns the model actually used after applying the safe default. */
+    fun getEffectiveModel(settings: LauncherSettings): String =
+        settings.aiModel.trim().ifBlank { DEFAULT_MODEL }
+
     suspend fun analyzeCrash(
         settings: LauncherSettings,
         crashFile: File?,
@@ -58,7 +62,7 @@ object AICrashAnalyzer {
             val systemInfo = collectSystemInfo(settings)
             val crashContent = buildCrashContent(crashFile, latestLogFile, hsErrFile)
             val prompt = buildAnalysisPrompt(systemInfo, crashContent)
-            val response = executeChatRequest(apiKey, settings.aiModel, prompt)
+            val response = executeChatRequest(apiKey, getEffectiveModel(settings), prompt)
             extractResponseContent(response)
         } catch (e: Exception) {
             "Failed to analyze crash: ${e.message ?: "Unknown error"}"
@@ -122,7 +126,7 @@ object AICrashAnalyzer {
         try {
             val systemInfo = collectSystemInfo(settings)
             val prompt = buildAnalysisPrompt(systemInfo, crashContent)
-            val fullText = extractResponseContent(executeChatRequest(apiKey, settings.aiModel, prompt))
+            val fullText = extractResponseContent(executeChatRequest(apiKey, getEffectiveModel(settings), prompt))
             emit(AIStreamState.Streaming(fullText, fullText))
             emit(AIStreamState.Completed(fullText))
         } catch (e: Exception) {
@@ -139,7 +143,7 @@ object AICrashAnalyzer {
         runCatching {
             val response = executeChatRequest(
                 apiKey = apiKey,
-                model = settings.aiModel,
+                model = getEffectiveModel(settings),
                 prompt = "Reply with exactly: NUX AI connection successful"
             )
             extractResponseContent(response)
