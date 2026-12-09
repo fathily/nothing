@@ -92,7 +92,7 @@ object NuxLanguageManager {
                 }.onFailure { Log.w(TAG, "Skipping invalid language file $filename", it) }
                     .getOrNull()
             }
-            .sortedBy { it.name }
+            .sortedWith(compareBy({ it.code != DEFAULT_LANGUAGE_CODE }, { it.code != FALLBACK_LANGUAGE_CODE }, { it.name }))
     }
 
     private fun loadFallback(context: Context) {
@@ -133,3 +133,6 @@ fun tr(key: String, vararg args: Any): String {
     current.code
     return NuxLanguageManager.translate(key, *args)
 }
+
+/** Translation helper for toasts, callbacks, and other non-composable code. */
+fun trStr(key: String, vararg args: Any): String = NuxLanguageManager.translate(key, *args)
