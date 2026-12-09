@@ -59,13 +59,29 @@ android {
                 "arm32" -> abiFilters.add("armeabi-v7a")
                 "x86" -> abiFilters.add("x86")
                 "x86_64" -> abiFilters.add("x86_64")
-                "universal" -> {
-                    abiFilters.add("arm64-v8a")
-                    abiFilters.add("armeabi-v7a")
-                    abiFilters.add("x86")
-                    abiFilters.add("x86_64")
-                }
-                else -> throw GradleException("Unsupported APK_ABI=$requestedAbi")
+                "universal" -> abiFilters.addAll(
+                    listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                )
+                else -> throw GradleException(
+                    "Unsupported APK_ABI '$requestedAbi'. Use universal, arm64, arm32, x86, or x86_64."
+                )
+            }
+        }
+    }
+
+    val releaseSigningConfigured =
+        !System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank() &&
+            !System.getenv("ANDROID_KEYSTORE_PASSWORD").isNullOrBlank() &&
+            !System.getenv("ANDROID_KEY_ALIAS").isNullOrBlank() &&
+            !System.getenv("ANDROID_KEY_PASSWORD").isNullOrBlank()
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
             }
         }
     }
@@ -73,10 +89,18 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (releaseSigningConfigured) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        debug {
+            isMinifyEnabled = false
         }
     }
 
@@ -96,11 +120,11 @@ android {
     }
 
     packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 }
@@ -110,58 +134,20 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.androidx.compose.foundation.layout)
-    implementation(libs.androidx.compose.runtime.livedata)
-    implementation(libs.androidx.navigation.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.compose.animation)
-    implementation(libs.androidx.compose.animation.core)
-    implementation(libs.androidx.webkit)
-    implementation(libs.okhttp)
+    implementation(libs.androidx.ui)
+    implementation(libs.androidx.ui.graphics)
+    implementation(libs.androidx.ui.tooling.preview)
+    implementation(libs.androidx.material3)
+    implementation("androidx.compose.material:material-icons-extended")
     implementation(libs.gson)
-    implementation(libs.commons.io)
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.commons.compress)
     implementation(libs.xz)
-    implementation(libs.zip4j)
-    implementation(libs.coil.compose)
-    implementation(libs.coil.network.okhttp)
-    implementation(libs.material.kolor)
-    implementation(libs.androidx.documentfile)
-    implementation(libs.mmkv)
-    implementation(libs.haze)
-    implementation(libs.lunarcalendar)
-    implementation(libs.androidx.constraintlayout.compose)
-    implementation(libs.livekit.android)
-    implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.process.phoenix)
-
-    implementation(files("libs/lwjgl-freetype-natives-all.jar"))
-    implementation(files("libs/lwjgl-freetype.jar"))
-    implementation(files("libs/lwjgl-glfw-natives-all.jar"))
-    implementation(files("libs/lwjgl-glfw.jar"))
-    implementation(files("libs/lwjgl-natives-all.jar"))
-    implementation(files("libs/lwjgl-openal-natives-all.jar"))
-    implementation(files("libs/lwjgl-openal.jar"))
-    implementation(files("libs/lwjgl-opengl-natives-all.jar"))
-    implementation(files("libs/lwjgl-opengl.jar"))
-    implementation(files("libs/lwjgl-stb-natives-all.jar"))
-    implementation(files("libs/lwjgl-stb.jar"))
-    implementation(files("libs/lwjgl-tinyfd-natives-all.jar"))
-    implementation(files("libs/lwjgl-tinyfd.jar"))
-    implementation(files("libs/lwjgl.jar"))
+    implementation(libs.bytehook)
+    implementation("androidx.webkit:webkit:1.12.1")
 
     testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-    debugImplementation(libs.androidx.compose.ui.tooling)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
+    debugImplementation(libs.androidx.ui.tooling)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 }
