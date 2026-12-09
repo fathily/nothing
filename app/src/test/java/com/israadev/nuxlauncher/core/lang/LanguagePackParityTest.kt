@@ -29,9 +29,16 @@ class LanguagePackParityTest {
     }
 
     private fun readPack(name: String): JsonObject {
-        val file = File("src/main/assets/lang/$name")
-        assertTrue("Missing language pack: ${file.path}", file.isFile)
-        return JsonParser.parseString(file.readText()).asJsonObject
+        val candidates = listOf(
+            File("src/main/assets/lang/$name"),
+            File("app/src/main/assets/lang/$name")
+        )
+        val file = candidates.firstOrNull(File::isFile)
+        assertTrue(
+            "Missing language pack: ${candidates.joinToString { it.path }}",
+            file != null
+        )
+        return JsonParser.parseString(requireNotNull(file).readText()).asJsonObject
     }
 
     private fun assertMetaCode(pack: JsonObject, expected: String) {
