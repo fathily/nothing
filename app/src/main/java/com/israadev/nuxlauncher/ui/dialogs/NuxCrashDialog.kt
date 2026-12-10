@@ -69,7 +69,19 @@ fun NuxCrashDialog(
         }
         com.israadev.nuxlauncher.core.crash.AICrashQuotaManager.consumeQuota(context, settings)
         coroutineScope.launch {
-            com.israadev.nuxlauncher.core.crash.AICrashAnalyzer.analyzeCrashStreaming(crashInfo, settings).collect { state ->
+            val crashFile = crashInfo.crashReportPath
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::File)
+            val latestLogFile = crashInfo.fullLogPath
+                .takeIf { it.isNotBlank() && it != crashInfo.crashReportPath }
+                ?.let(::File)
+                ?: File(context.filesDir, "latestlog.txt")
+
+            com.israadev.nuxlauncher.core.crash.AICrashAnalyzer.analyzeCrashStreaming(
+                settings = settings,
+                crashFile = crashFile,
+                latestLogFile = latestLogFile
+            ).collect { state ->
                 aiState = state
             }
         }
@@ -544,344 +556,292 @@ fun NuxCrashDialog(
                                     listOf(
                                         Color(0x3310B981),
                                         Color(0x2238BDF8),
-                                        Color(0x1410B981)
+                                        Color(0x2210B981)
                                     )
                                 ),
                                 cardShape
                             )
-                            .padding(8.dp)
+                            .padding(10.dp)
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // Header Bar with Dots, AI Badge & Controls
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Box(modifier = Modifier.size(7.dp).background(Color(0xFFEF4444), CircleShape))
-                                    Box(modifier = Modifier.size(7.dp).background(Color(0xFFF59E0B), CircleShape))
-                                    Box(modifier = Modifier.size(7.dp).background(Color(0xFF10B981), CircleShape))
-                                    Spacer(modifier = Modifier.width(4.dp))
-
-                                    Text(
-                                        text = "AI CRASH ANALYST",
-                                        color = Color(0xFF38BDF8),
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 9.sp,
-                                        letterSpacing = 0.8.sp
-                                    )
-
-                                    // Status Pill
-                                    val (badgeText, badgeBg, badgeColor) = when (aiState) {
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Idle -> Triple("STANDBY", Color(0x2294A3B8), Color(0xFF94A3B8))
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Connecting -> Triple("CONNECTING...", Color(0x33F59E0B), Color(0xFFFBBF24))
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming -> Triple("LIVE STREAMING", Color(0x3310B981), Color(0xFF34D399))
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Completed -> Triple("SELESAI", Color(0x2610B981), Color(0xFF4ADE80))
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Error -> Triple("ERROR", Color(0x33EF4444), Color(0xFFF87171))
-                                    }
-
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(badgeBg)
-                                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF063E3A))
+                                            .border(1.dp, Color(0x4D34D399), RoundedCornerShape(6.dp)),
+                                        contentAlignment = Alignment.Center
                                     ) {
+                                        Text("✦", color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.Black)
+                                    }
+                                    Spacer(modifier = Modifier.width(7.dp))
+                                    Column {
                                         Text(
-                                            text = badgeText,
-                                            color = badgeColor,
+                                            text = "NUX AI CRASH ANALYST",
+                                            color = Color(0xFF6EE7B7),
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.5.sp,
+                                            letterSpacing = 0.8.sp
+                                        )
+                                        Text(
+                                            text = "Model: $effectiveModel",
+                                            color = Color(0xFF64748B),
                                             fontSize = 7.5.sp,
-                                            fontWeight = FontWeight.Black
+                                            fontFamily = FontFamily.Monospace
                                         )
                                     }
                                 }
 
-                                // Quick Actions (Toggle Raw Log, Retry, Copy)
+                                // Online badge
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0x2610B981))
+                                        .border(1.dp, Color(0x4D10B981), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
                                 ) {
-                                    // Toggle Raw Log
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(Color(0xFF1E293B))
-                                            .clickable {
-                                                rightViewMode = if (rightViewMode == "ai") "raw" else "ai"
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = if (rightViewMode == "ai") "LOG MENTAH" else "AI ANALISIS",
-                                            color = if (rightViewMode == "ai") Color(0xFF94A3B8) else Color(0xFF38BDF8),
-                                            fontSize = 8.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-
-                                    // Refresh / Retry AI
-                                    Box(
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(Color(0xFF1E293B))
-                                            .clickable { runAiAnalysis() },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Refresh,
-                                            contentDescription = "Analisis Ulang",
-                                            tint = Color(0xFF38BDF8),
-                                            modifier = Modifier.size(11.dp)
-                                        )
-                                    }
-
-                                    // Copy AI Analysis / Log
-                                    Box(
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(Color(0xFF1E293B))
-                                            .clickable {
-                                                val textToCopy = if (rightViewMode == "ai" && activeAiText.isNotBlank()) activeAiText else crashInfo.logSnippet
-                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                cm.setPrimaryClip(ClipData.newPlainText("Crash Analysis", textToCopy))
-                                                Toast.makeText(context, "Disalin ke papan klip!", Toast.LENGTH_SHORT).show()
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.ContentCopy,
-                                            contentDescription = "Salin",
-                                            tint = Color(0xFFA1A1AA),
-                                            modifier = Modifier.size(11.dp)
-                                        )
-                                    }
+                                    Box(Modifier.size(5.dp).background(Color(0xFF34D399), CircleShape))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ONLINE", color = Color(0xFF34D399), fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                            // Content Box
+                            // Log/AI Content Area
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
                                     .clip(innerShape)
-                                    .background(Color(0xFF040608))
+                                    .background(Color(0xFF05070A))
                                     .border(1.dp, Color(0x1AFFFFFF), innerShape)
-                                    .padding(8.dp)
                             ) {
-                                if (rightViewMode == "raw") {
-                                    // View Raw Terminal Log
-                                    val verticalScroll = rememberScrollState()
-                                    val horizontalScroll = rememberScrollState()
-                                    Text(
-                                        text = crashInfo.logSnippet,
-                                        color = Color(0xFFCBD5E1),
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 9.5.sp,
-                                        lineHeight = 13.5.sp,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .verticalScroll(verticalScroll)
-                                            .horizontalScroll(horizontalScroll)
-                                    )
-                                } else {
-                                    // View AI Analysis
-                                    when (val state = aiState) {
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Idle -> {
-                                            Column(
+                                when (val state = aiState) {
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Idle -> {
+                                        // Show raw log with analyze button overlay
+                                        Column(modifier = Modifier.fillMaxSize()) {
+                                            Row(
                                                 modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(12.dp),
-                                                verticalArrangement = Arrangement.Center,
-                                                horizontalAlignment = Alignment.CenterHorizontally
+                                                    .fillMaxWidth()
+                                                    .background(Color(0xFF0D1117))
+                                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(36.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(0x2210B981))
-                                                        .border(1.dp, Color(0x4410B981), CircleShape),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text("⚡", fontSize = 16.sp)
+                                                repeat(3) { i ->
+                                                    Box(
+                                                        Modifier
+                                                            .padding(end = 4.dp)
+                                                            .size(6.dp)
+                                                            .background(
+                                                                when (i) {
+                                                                    0 -> Color(0xFFEF4444)
+                                                                    1 -> Color(0xFFF59E0B)
+                                                                    else -> Color(0xFF22C55E)
+                                                                },
+                                                                CircleShape
+                                                            )
+                                                    )
                                                 }
-                                                Spacer(modifier = Modifier.height(8.dp))
-                                                Text(
-                                                    text = "DIAGNOSA CRASH OTOMATIS",
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 11.sp,
-                                                    color = Color.White
-                                                )
-                                                Spacer(modifier = Modifier.height(4.dp))
-                                                Text(
-                                                    text = "AI akan menganalisis cuplikan error game untuk mendeteksi penyebab pasti & solusi perbaikan.",
-                                                    color = Color(0xFF94A3B8),
-                                                    fontSize = 9.sp,
-                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                                    lineHeight = 12.sp
-                                                )
-                                                Spacer(modifier = Modifier.height(10.dp))
-                                                NuxButton(
-                                                    onClick = { runAiAnalysis() },
-                                                    backgroundColor = Color(0xFF10B981),
-                                                    contentColor = Color.Black,
-                                                    cornerRadius = 6.dp,
-                                                    modifier = Modifier.height(30.dp)
-                                                ) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        Text("✨", fontSize = 10.sp)
-                                                        Text("MULAI ANALISIS DENGAN AI", fontWeight = FontWeight.Black, fontSize = 9.sp)
-                                                    }
-                                                }
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("crash_report.log", color = Color(0xFF64748B), fontSize = 7.5.sp, fontFamily = FontFamily.Monospace)
                                             }
-                                        }
-
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Connecting -> {
-                                            Column(
+                                            Box(
                                                 modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(16.dp),
-                                                verticalArrangement = Arrangement.Center,
-                                                horizontalAlignment = Alignment.CenterHorizontally
+                                                    .fillMaxWidth()
+                                                    .weight(1f)
+                                                    .verticalScroll(rememberScrollState())
+                                                    .horizontalScroll(rememberScrollState())
+                                                    .padding(8.dp)
                                             ) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(24.dp),
-                                                    color = Color(0xFF38BDF8),
-                                                    strokeWidth = 2.dp
-                                                )
-                                                Spacer(modifier = Modifier.height(10.dp))
                                                 Text(
-                                                    text = "Menghubungkan ke OpenRouter AI...",
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 10.sp
-                                                )
-                                                Spacer(modifier = Modifier.height(3.dp))
-                                                Text(
-                                                    text = "Membedah log dan stacktrace Minecraft ($effectiveModel)",
+                                                    text = crashInfo.logSnippet.ifBlank { "Memuat log crash..." },
                                                     color = Color(0xFF64748B),
-                                                    fontSize = 8.5.sp
-                                                )
-                                            }
-                                        }
-
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming -> {
-                                            val verticalScroll = rememberScrollState()
-                                            LaunchedEffect(state.fullText) {
-                                                verticalScroll.animateScrollTo(verticalScroll.maxValue)
-                                            }
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .verticalScroll(verticalScroll)
-                                            ) {
-                                                Text(
-                                                    text = buildString {
-                                                        append(state.fullText)
-                                                        if (isCursorBlinkVisible) append(" ▌")
-                                                    },
-                                                    color = Color(0xFFE2E8F0),
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 9.5.sp,
-                                                    lineHeight = 14.sp
+                                                    fontSize = 7.sp,
+                                                    lineHeight = 10.sp,
+                                                    softWrap = false
                                                 )
                                             }
-                                        }
-
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Completed -> {
-                                            val verticalScroll = rememberScrollState()
-                                            Column(
+                                            Box(
                                                 modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .verticalScroll(verticalScroll),
-                                                verticalArrangement = Arrangement.SpaceBetween
+                                                    .fillMaxWidth()
+                                                    .height(34.dp)
+                                                    .background(Brush.horizontalGradient(listOf(Color(0xFF065F46), Color(0xFF0D9488))))
+                                                    .clickable { runAiAnalysis() },
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Text(
-                                                    text = state.fullText,
-                                                    color = Color(0xFFE2E8F0),
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 9.5.sp,
-                                                    lineHeight = 14.sp
-                                                )
-
-                                                Spacer(modifier = Modifier.height(8.dp))
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = "• Model: $effectiveModel",
-                                                        fontSize = 8.sp,
-                                                        color = Color(0xFF64748B)
-                                                    )
-                                                    Text(
-                                                        text = "Analisis Selesai ✓",
-                                                        fontSize = 8.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = Color(0xFF10B981)
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.Error -> {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(12.dp),
-                                                verticalArrangement = Arrangement.Center,
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(32.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color(0x33EF4444)),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text("⚠️", fontSize = 14.sp)
-                                                }
-                                                Spacer(modifier = Modifier.height(8.dp))
-                                                Text(
-                                                    text = "Gagal Menganalisis Log",
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 11.sp,
-                                                    color = Color(0xFFF87171)
-                                                )
-                                                Spacer(modifier = Modifier.height(4.dp))
-                                                Text(
-                                                    text = state.errorMessage,
-                                                    color = Color(0xFFCBD5E1),
-                                                    fontSize = 8.5.sp,
-                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                                    lineHeight = 11.5.sp
-                                                )
-                                                Spacer(modifier = Modifier.height(10.dp))
-                                                NuxButton(
-                                                    onClick = { runAiAnalysis() },
-                                                    backgroundColor = Color(0xFF334155),
-                                                    contentColor = Color.White,
-                                                    cornerRadius = 6.dp,
-                                                    modifier = Modifier.height(28.dp)
-                                                ) {
-                                                    Text("COBA LAGI", fontWeight = FontWeight.Bold, fontSize = 8.5.sp)
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("✦", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("ANALISIS DENGAN AI", color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
                                                 }
                                             }
                                         }
                                     }
+
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Connecting -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = Color(0xFF34D399),
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            Text(
+                                                "MENGHUBUNGI AI...",
+                                                color = Color(0xFF6EE7B7),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 9.sp,
+                                                letterSpacing = 1.sp
+                                            )
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                "Menganalisis pola crash dan mencari solusi",
+                                                color = Color(0xFF475569),
+                                                fontSize = 8.sp
+                                            )
+                                        }
+                                    }
+
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming,
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Completed -> {
+                                        val displayText = activeAiText
+                                        Column(modifier = Modifier.fillMaxSize()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(Color(0xFF0D1117))
+                                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Box(Modifier.size(5.dp).background(Color(0xFF34D399), CircleShape))
+                                                    Spacer(Modifier.width(5.dp))
+                                                    Text(
+                                                        if (state is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming) "AI SEDANG MENULIS..." else "ANALISIS SELESAI",
+                                                        color = Color(0xFF6EE7B7),
+                                                        fontSize = 7.5.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.Default.ContentCopy,
+                                                    contentDescription = "Salin Analisis",
+                                                    tint = Color(0xFF64748B),
+                                                    modifier = Modifier
+                                                        .size(13.dp)
+                                                        .clickable {
+                                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                            clipboard.setPrimaryClip(ClipData.newPlainText("AI Analysis", displayText))
+                                                            Toast.makeText(context, "Analisis disalin!", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .weight(1f)
+                                                    .verticalScroll(rememberScrollState())
+                                                    .padding(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = displayText + if (state is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming && isCursorBlinkVisible) "▊" else "",
+                                                    color = Color(0xFFD1FAE5),
+                                                    fontSize = 9.sp,
+                                                    lineHeight = 13.5.sp,
+                                                    fontFamily = FontFamily.Monospace
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    is com.israadev.nuxlauncher.core.crash.AIStreamState.Error -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(14.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text("⚠", color = Color(0xFFF87171), fontSize = 26.sp)
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                "ANALISIS GAGAL",
+                                                color = Color(0xFFFCA5A5),
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 10.sp
+                                            )
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(
+                                                state.errorMessage,
+                                                color = Color(0xFF9CA3AF),
+                                                fontSize = 8.5.sp,
+                                                lineHeight = 12.sp
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .background(Color(0xFF1F2937))
+                                                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(7.dp))
+                                                    .clickable { runAiAnalysis() }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Default.Refresh, null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text("COBA LAGI", color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
                                 }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // AI Footer Bar
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(26.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFF0D1117))
+                                    .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(7.dp))
+                                    .padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("◆", color = Color(0xFF34D399), fontSize = 6.sp)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "Analisis berdasarkan log crash aktual",
+                                        color = Color(0xFF475569),
+                                        fontSize = 7.sp
+                                    )
+                                }
+                                Text(
+                                    "NUX AI · BETA",
+                                    color = Color(0xFF374151),
+                                    fontSize = 6.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.5.sp
+                                )
                             }
                         }
                     }

@@ -2,6 +2,17 @@ name: Verify NUX Fork Integration
 
 on:
   push:
+    branches:
+      - main
+      - feature/upstream-sync-v1.1.6
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/verify-nux-integration.yml'
+  pull_request:
     branches: [main]
     paths:
       - 'app/**'
@@ -14,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: verify-nux-integration-${{ github.ref }}
@@ -21,7 +33,7 @@ concurrency:
 
 jobs:
   build-debug:
-    name: Build Android debug APK
+    name: Test and build Android debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout fork
@@ -39,14 +51,89 @@ jobs:
       - name: Grant Gradle wrapper permission
         run: chmod +x ./gradlew
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Run unit tests and build debug APK
+        id: gradle_gate
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          mkdir -p build/ci
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug 2>&1 | tee build/ci/gradle-debug-gate.log
+          gradle_status=${PIPESTATUS[0]}
+
+          grep -E '(^e: |(^|[[:space:]])error: |FAILURE:|What went wrong|Execution failed|Unresolved reference|Compilation error)' \
+            build/ci/gradle-debug-gate.log | tail -n 100 > build/ci/gradle-errors.txt || true
+          if [[ ! -s build/ci/gradle-errors.txt ]]; then
+            tail -n 200 build/ci/gradle-debug-gate.log > build/ci/gradle-errors.txt
+          fi
+
+          {
+            echo '## Gradle debug gate'
+            echo
+            echo '```text'
+            tail -n 200 build/ci/gradle-errors.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while IFS= read -r line; do
+            printf '::error::%s\n' "${line//'%'/'%25'}"
+          done < build/ci/gradle-errors.txt
+
+          exit "$gradle_status"
+
+      - name: Publish failure diagnostics to pull request
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- nux-gradle-debug-gate -->';
+            const path = 'build/ci/gradle-errors.txt';
+            const diagnostics = fs.existsSync(path)
+              ? fs.readFileSync(path, 'utf8').trim().slice(-55000)
+              : 'Gradle failed before a diagnostic file was produced.';
+            const body = `${marker}\n## Gradle debug gate failed\n\nCommit: \`${context.sha}\`\n\n\`\`\`text\n${diagnostics}\n\`\`\``;
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100
+            });
+            const existing = comments.find(comment =>
+              comment.user?.type === 'Bot' && comment.body?.includes(marker)
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body
+              });
+            }
+
+      - name: Upload debug-gate diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nux-fork-gradle-debug-gate-log-${{ github.run_id }}
+          path: |
+            build/ci/gradle-debug-gate.log
+            build/ci/gradle-errors.txt
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: nux-fork-debug-apk
+          name: nux-fork-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14

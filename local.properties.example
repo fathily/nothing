@@ -1,5 +1,15 @@
 ## Location of the Android SDK
 sdk.dir=C\:\\Users\\YourUsername\\AppData\\Local\\Android\\Sdk
 
-## NUX Backend Server URL (Optional: Leave empty for standalone/offline build)
-# nux.server.url=https://your-custom-backend.com
+## NUX backend (optional; leave empty for standalone/offline builds)
+# nux.server.url=https://your-authorized-backend.example
+# nux.server.api.key=replace-with-local-key
+
+## RTDB-compatible announcement service (optional)
+## Example value is the database base URL without a trailing slash.
+# nux.announcement.url=https://your-authorized-project.example
+
+## OpenRouter-compatible AI keys (optional; keep real keys out of source control)
+# nux.ai.api.key=sk-or-v1-your-key-here
+# nux.ai.api.key2=sk-or-v1-secondary-key-here
+# nux.ai.api.key3=sk-or-v1-tertiary-key-here
