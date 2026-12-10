@@ -34,22 +34,28 @@ jobs:
             echo
             echo '### GameLauncher authentication and intent block'
             echo '```kotlin'
-            nl -ba app/src/main/java/com/israadev/nuxlauncher/core/launch/GameLauncher.kt | sed -n '130,250p'
+            nl -ba app/src/main/java/com/israadev/nuxlauncher/core/launch/GameLauncher.kt | sed -n '55,260p'
             echo '```'
             echo
-            echo '### GameActivity game-exit cleanup block'
+            echo '### GameActivity exit, launch-extra, and JVM argument blocks'
             echo '```kotlin'
-            nl -ba app/src/main/java/com/israadev/nuxlauncher/GameActivity.kt | sed -n '175,225p'
+            nl -ba app/src/main/java/com/israadev/nuxlauncher/GameActivity.kt | sed -n '175,520p'
+            echo '```'
+            echo
+            echo '### GameActivity authlib references'
+            echo '```text'
+            grep -n -C 12 -E 'AUTHLIB|authlib|SKIN_PATH|CAPE_PATH|startGameJVM|jvmArgs|javaagent' app/src/main/java/com/israadev/nuxlauncher/GameActivity.kt || true
             echo '```'
             echo
             echo '### OfflineYggdrasilServer implementation'
             echo '```kotlin'
-            nl -ba app/src/main/java/com/israadev/nuxlauncher/core/account/offline/OfflineYggdrasilServer.kt | sed -n '1,380p'
+            nl -ba app/src/main/java/com/israadev/nuxlauncher/core/account/offline/OfflineYggdrasilServer.kt | sed -n '1,460p'
             echo '```'
             echo
             echo '### Account model and account-type accessors'
             echo '```kotlin'
-            grep -R -n -E 'data class UserAccount|safeAccountType|safeAccessToken|skinPath|capePath' app/src/main/java/com/israadev/nuxlauncher/core/models app/src/main/java/com/israadev/nuxlauncher/core/account | head -n 160 || true
+            nl -ba app/src/main/java/com/israadev/nuxlauncher/core/models/MinecraftModels.kt | sed -n '100,185p'
+            nl -ba app/src/main/java/com/israadev/nuxlauncher/core/account/AccountManager.kt | sed -n '35,235p'
             echo '```'
           } > "$report"
           gh pr comment 3 --body-file "$report"
