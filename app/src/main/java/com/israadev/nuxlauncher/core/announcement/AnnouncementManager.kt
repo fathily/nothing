@@ -44,6 +44,17 @@ object AnnouncementManager {
         getPrefs(context).edit().putString(KEY_LAST_DISMISSED_ID, id).apply()
     }
 
+    /** Returns whether a fetched announcement should be shown on this device. */
+    fun shouldDisplay(context: Context, announcement: NuxAnnouncement): Boolean =
+        shouldDisplay(
+            announcement = announcement,
+            dismissedId = getPrefs(context).getString(KEY_LAST_DISMISSED_ID, null)
+        )
+
+    internal fun shouldDisplay(announcement: NuxAnnouncement, dismissedId: String?): Boolean =
+        isValidForAndroid(announcement) &&
+            (announcement.id.isBlank() || announcement.id != dismissedId)
+
     /**
      * Fetches an active announcement from a configured RTDB-compatible endpoint,
      * then falls back to an authorised NUX-compatible backend. Public builds make
@@ -84,7 +95,7 @@ object AnnouncementManager {
         }
     }
 
-    private fun isValidForAndroid(announcement: NuxAnnouncement): Boolean {
+    internal fun isValidForAndroid(announcement: NuxAnnouncement): Boolean {
         if (!announcement.enabled) return false
         val platform = announcement.targetPlatform.trim().lowercase()
         return platform.isEmpty() || platform == "all" || platform == "android"
@@ -114,8 +125,9 @@ object AnnouncementManager {
                 enabled = enabled,
                 targetPlatform = string("targetPlatform").ifBlank { "all" }
             )
-        } catch (error: Exception) {
-            Log.e(TAG, "Invalid announcement JSON", error)
+        } catch (_: Exception) {
+            // Parsing is intentionally side-effect free so malformed remote data can be
+            // rejected safely in both production and local JVM tests.
             null
         }
     }

@@ -16,11 +16,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -29,10 +30,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.israadev.nuxlauncher.core.account.AccountManager
+import com.israadev.nuxlauncher.core.announcement.AnnouncementManager
+import com.israadev.nuxlauncher.core.announcement.NuxAnnouncement
 import com.israadev.nuxlauncher.core.instance.InstanceManager
 import com.israadev.nuxlauncher.core.mods.NuxAddonImportManager
 import com.israadev.nuxlauncher.core.mods.PendingAddonImport
 import com.israadev.nuxlauncher.core.settings.SettingsManager
+import com.israadev.nuxlauncher.ui.dialogs.NuxAnnouncementDialog
 import com.israadev.nuxlauncher.ui.screens.AuthScreen
 import com.israadev.nuxlauncher.ui.screens.DashboardScreen
 import com.israadev.nuxlauncher.ui.theme.NuxColors
@@ -94,7 +98,19 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var showCreatorNotice by remember { mutableStateOf(true) }
+            var announcement by remember { mutableStateOf<NuxAnnouncement?>(null) }
             val launcherUser by AccountManager.launcherUser.collectAsState()
+
+            // Fetch only after a launcher user exists. Empty configuration and network
+            // failures return null, so cloud services never block local launcher use.
+            LaunchedEffect(launcherUser?.uid) {
+                announcement = if (launcherUser == null) {
+                    null
+                } else {
+                    AnnouncementManager.fetchAnnouncement()
+                        ?.takeIf { AnnouncementManager.shouldDisplay(this@MainActivity, it) }
+                }
+            }
 
             // Keep the original launcher login flow. Once authenticated, open the full launcher UI.
             NuxResponsiveTheme {
@@ -145,6 +161,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
+                    } else {
+                        announcement?.let { activeAnnouncement ->
+                            NuxAnnouncementDialog(
+                                announcement = activeAnnouncement,
+                                onDismiss = { announcement = null }
+                            )
+                        }
                     }
                 }
             }
