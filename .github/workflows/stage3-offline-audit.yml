@@ -1,0 +1,55 @@
+name: Stage 3 Offline Integration Audit
+
+on:
+  push:
+    branches:
+      - feature/upstream-sync-v1.1.6
+    paths:
+      - '.github/workflows/stage3-offline-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Publish focused source context to draft PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$(mktemp)"
+          {
+            echo '## Stage 3 focused source audit'
+            echo
+            echo "Commit: \`$(git rev-parse HEAD)\`"
+            echo
+            echo '### GameLauncher authentication and intent block'
+            echo '```kotlin'
+            nl -ba app/src/main/java/com/israadev/nuxlauncher/core/launch/GameLauncher.kt | sed -n '130,250p'
+            echo '```'
+            echo
+            echo '### GameActivity game-exit cleanup block'
+            echo '```kotlin'
+            nl -ba app/src/main/java/com/israadev/nuxlauncher/GameActivity.kt | sed -n '175,225p'
+            echo '```'
+            echo
+            echo '### OfflineYggdrasilServer implementation'
+            echo '```kotlin'
+            nl -ba app/src/main/java/com/israadev/nuxlauncher/core/account/offline/OfflineYggdrasilServer.kt | sed -n '1,380p'
+            echo '```'
+            echo
+            echo '### Account model and account-type accessors'
+            echo '```kotlin'
+            grep -R -n -E 'data class UserAccount|safeAccountType|safeAccessToken|skinPath|capePath' app/src/main/java/com/israadev/nuxlauncher/core/models app/src/main/java/com/israadev/nuxlauncher/core/account | head -n 160 || true
+            echo '```'
+          } > "$report"
+          gh pr comment 3 --body-file "$report"
