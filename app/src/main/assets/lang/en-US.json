@@ -45,7 +45,9 @@
     "uninstall": "Uninstall",
     "coming_soon": "Coming soon to mobile devices!",
     "previous": "« Previous",
-    "unlimited": "UNLIMITED"
+    "unlimited": "UNLIMITED",
+    "selected": "Selected",
+    "add": "Add"
   },
   "sidebar": {
     "home": "Dashboard",
@@ -54,7 +56,8 @@
     "mods": "Mods & Addons",
     "ai": "AI Assistant",
     "friends": "Social & Voice",
-    "about": "About"
+    "about": "About",
+    "logout": "Sign out"
   },
   "auth": {
     "tag_client": "NUX CLIENT",
@@ -129,7 +132,16 @@
     "instance_updated_toast": "Instance %s updated successfully!",
     "instance_deleted_toast": "Instance %s deleted successfully!",
     "video_updated_toast": "Background animation updated successfully!",
-    "video_too_long_toast": "Video duration is too long (%ds)! Maximum is 20 seconds."
+    "video_too_long_toast": "Video duration is too long (%ds)! Maximum is 20 seconds.",
+    "title": "DASHBOARD",
+    "select_account": "Select a Minecraft account",
+    "select_version": "Select a Minecraft version",
+    "toast_select_account": "Please select an account first.",
+    "download_preparing_openjdk": "Preparing Java Runtime...",
+    "toast_install_complete": "Installation completed.",
+    "toast_download_failed": "Download failed: %s",
+    "toast_launching": "Launching Minecraft...",
+    "toast_openjdk_failed": "Failed to prepare Java Runtime."
   },
   "settings": {
     "title": "SETTINGS",
@@ -207,7 +219,9 @@
     "ai_tips_content": "1. Open openrouter.ai in your browser and sign up / log in\n2. Create an API Key in the 'Keys' menu (starts with 'sk-or-v1-...')\n3. Copy the key and paste it into the API Key field on the left\n4. Enjoy ultra-fast dedicated quota with the best AI models!",
     "adreno_warning_title": "ADRENO DRIVER WARNING",
     "adreno_warning_desc": "Launcher detected an Adreno GPU. Enabling this option may cause Zink renderer to malfunction or crash. Are you sure you want to proceed?",
-    "btn_enable": "ENABLE"
+    "btn_enable": "ENABLE",
+    "btn_change_avatar": "CHANGE PROFILE PICTURE",
+    "card_change_username": "CHANGE USERNAME"
   },
   "accounts": {
     "title": "MINECRAFT PROFILES",
@@ -231,7 +245,22 @@
     "ms_waiting": "Waiting for sign-in confirmation from browser...",
     "btn_generate_ms_code": "GENERATE MICROSOFT SIGN-IN CODE",
     "elyby_desc": "Sign in with your Ely.by account to use custom skins and capes on supported servers.",
-    "btn_login_elyby": "SIGN IN WITH ELY.BY"
+    "btn_login_elyby": "SIGN IN WITH ELY.BY",
+    "btn_add_account": "+ ADD ACCOUNT",
+    "type_microsoft": "MICROSOFT",
+    "type_elyby": "ELY.BY",
+    "type_offline": "OFFLINE",
+    "no_profile_selected": "NO PROFILE SELECTED",
+    "no_profile_hint": "Select a Minecraft profile from the account list.",
+    "account_roster": "MINECRAFT ACCOUNT ROSTER",
+    "switch_hint": "Select an account to switch.",
+    "empty_accounts": "No Minecraft accounts yet. Add an account to start playing.",
+    "btn_wardrobe": "SKIN & CAPE",
+    "delete_confirm_title": "Delete account?",
+    "delete_confirm_desc": "Are you sure you want to remove account %s from this device?",
+    "dialog_add_title": "ADD MINECRAFT ACCOUNT",
+    "offline_username_placeholder": "Enter player name",
+    "btn_save_account": "SAVE ACCOUNT"
   },
   "wardrobe": {
     "title": "SKIN & CAPE WARDROBE",
@@ -453,7 +482,13 @@
     "btn_discord_ticket": "OPEN DISCORD TICKET",
     "quota_reached_title": "DAILY AI QUOTA REACHED",
     "read_license": "READ FULL OFFICIAL GNU GPL-3.0 LICENSE TEXT",
-    "save_config": "SAVE CONFIGURATION"
+    "save_config": "SAVE CONFIGURATION",
+    "add_instance": {
+      "toast_created": "Instance created successfully."
+    },
+    "delete_instance": {
+      "toast_deleted": "Instance deleted successfully."
+    }
   },
   "announcement": {
     "title": "Announcement",
