@@ -1,5 +1,7 @@
 package com.israadev.nuxlauncher.ui.screens
 
+import com.israadev.nuxlauncher.core.feature.NuxFeatureAccess
+
 import com.israadev.nuxlauncher.core.lang.tr
 import com.israadev.nuxlauncher.core.lang.trStr
 import com.israadev.nuxlauncher.core.lang.NuxLanguageManager
@@ -202,7 +204,7 @@ fun FriendsScreen(
                         .background(NuxColors.ForestGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
                         .border(1.dp, NuxColors.ForestGreen.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
                         .clickable {
-                            if (launcherUser?.isActivated != true) {
+                            if (!NuxFeatureAccess.hasPremiumAccess()) {
                                 premiumInitialPrompt = "Real-time voice rooms (LiveKit WebRTC) are exclusive to NUX Premium. Upgrade your account to create and join voice rooms!"
                                 showPremiumDialog = true
                             } else {
@@ -386,7 +388,7 @@ fun FriendsScreen(
                                                 room = room,
                                                 isJoined = activeVoiceRoom?.id == room.id,
                                                 onJoin = {
-                                                    if (launcherUser?.isActivated != true) {
+                                                    if (!NuxFeatureAccess.hasPremiumAccess()) {
                                                         premiumInitialPrompt = "Multiplayer Voice Rooms (LiveKit WebRTC) are exclusive to NUX Premium. Upgrade your account to voice chat with friends!"
                                                         showPremiumDialog = true
                                                         return@VoiceRoomItem
