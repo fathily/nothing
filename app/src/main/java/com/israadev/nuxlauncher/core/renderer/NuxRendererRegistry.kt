@@ -9,8 +9,8 @@ object NuxRendererRegistry {
         id = "auto",
         displayName = "Auto (Rekomendasi)",
         badge = "Otomatis Cerdas",
-        summary = "Otomatis memilih renderer paling optimal & stabil berdasarkan versi Minecraft yang dijalankan.",
-        compatibility = "Semua Versi Minecraft",
+        summary = "Automatically selects the most optimal & stable renderer based on the Minecraft version launched.",
+        compatibility = "All Minecraft Versions",
         rendererId = "auto",
         libraryName = "auto"
     )
@@ -19,7 +19,7 @@ object NuxRendererRegistry {
         id = "krypton",
         displayName = "Krypton (Next-Gen GL4ES)",
         badge = "Rekomendasi Utama (Mali & Adreno)",
-        summary = "Wrapper modern OpenGL ES 3.x langsung di atas driver resmi sistem. Paling stabil dan FPS maksimal untuk GPU Mali & Adreno di MC modern (1.17 – 26.3).",
+        summary = "Modern OpenGL ES 3.x wrapper directly atop official system drivers. Maximum stability and peak FPS for Mali & Adreno GPUs on modern MC (1.17 – 1.21+).",
         compatibility = "Minecraft 1.17 – 26.3-snapshot-4",
         rendererId = "opengles3",
         libraryName = "libng_gl4es.so",
@@ -40,31 +40,27 @@ object NuxRendererRegistry {
         id = "mobileglues",
         displayName = "MobileGlues (OpenGL 4.0)",
         badge = "FCL Compatibility Layer",
-        summary = "Pustaka grafis OpenGL 4.0 MobileGlues untuk Minecraft 1.17 – 1.21.1. Kompatibilitas tinggi dengan berbagai GPU mobile termasuk Mali.",
+        summary = "MobileGlues OpenGL 4.0 graphics library for Minecraft 1.17 – 1.21+. High compatibility across mobile GPUs including Mali.",
         compatibility = "Minecraft 1.17 – 1.21.1",
-        rendererId = "opengles3",
+        rendererId = "mobileglues",
         libraryName = "libmobileglues.so",
         eglName = "libmobileglues.so",
         isMaliRecommended = true,
         minMCVersion = "1.17",
         maxMCVersion = "1.21.1",
         envVariables = mapOf(
-            "LIBGL_ES" to "3",
             "POJAVEXEC_EGL" to "libmobileglues.so",
             "LIBGL_EGL" to "libmobileglues.so",
             "MG_COUNT_LAUNCH" to "1",
-            "SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER" to "0",
-            "allow_higher_compat_version" to "true",
-            "allow_glsl_extension_directive_midshader" to "true",
-            "force_glsl_extensions_warn" to "true"
+            "SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER" to "0"
         )
     )
 
     val RENDERER_GL4ES = NuxRendererInfo(
         id = "gl4es",
         displayName = "GL4ES 1.1.4",
-        badge = "Paling Stabil untuk MC Lama",
-        summary = "Wrapper OpenGL ES 2.0 klasik. Kompatibel untuk Minecraft 1.7.10 – 1.16.5 dan perangkat spek rendah.",
+        badge = "Most Stable for Legacy MC",
+        summary = "Classic OpenGL ES 2.0 wrapper. Highly compatible with Minecraft 1.7.10 – 1.16.5 and low-end devices.",
         compatibility = "Minecraft 1.7.10 – 1.16.5",
         rendererId = "opengles2",
         libraryName = "libgl4es_114.so",
@@ -107,7 +103,7 @@ object NuxRendererRegistry {
         id = "freedreno",
         displayName = "Freedreno (Snapdragon Turnip)",
         badge = "Khusus GPU Adreno",
-        summary = "Driver Mesa Gallium Freedreno open-source dioptimalkan khusus untuk chipset Snapdragon / GPU Adreno.",
+        summary = "Open-source Mesa Gallium Freedreno driver optimized specifically for Snapdragon / Adreno GPUs.",
         compatibility = "Minecraft 1.7.10 – 26.3",
         rendererId = "gallium_freedreno",
         libraryName = "libOSMesa_8.so",
@@ -129,7 +125,7 @@ object NuxRendererRegistry {
         id = "virgl",
         displayName = "VirGLRenderer",
         badge = "Virtual Server",
-        summary = "Menerjemahkan panggilan grafis melalui IPC virtual test server untuk rendering terisolasi.",
+        summary = "Translates graphics commands through virtual test server IPC for isolated headless rendering.",
         compatibility = "Minecraft 1.7.10 – 26.3",
         rendererId = "gallium_virgl",
         libraryName = "libOSMesa_2121.so",
@@ -150,7 +146,7 @@ object NuxRendererRegistry {
         id = "panfrost",
         displayName = "Panfrost (Mali GPU)",
         badge = "Eksperimental Mali",
-        summary = "Driver Mesa Gallium Panfrost. Perhatian: Sebagian besar kernel Android vendor (seperti MediaTek) menolak alokasi JIT ioctl driver ini dan menyebabkan force-close. Jika mental, gunakan Krypton atau MobileGlues!",
+        summary = "Mesa Gallium Panfrost driver. Note: Many vendor Android kernels (such as MediaTek) reject JIT ioctls and may force-close. If unstable, switch to Krypton or MobileGlues.",
         compatibility = "Minecraft 1.7.10 – 1.16.5 (Eksperimental)",
         rendererId = "gallium_panfrost",
         libraryName = "libOSMesa_2300d.so",
@@ -251,21 +247,15 @@ object NuxRendererRegistry {
             }
         }
 
-        // 3. Voxy/desktop-GL renderer support:
-        // Prefer an installed Kopper Zink renderer plugin when the user selects Zink.
-        // This keeps the launcher compatible with the Android Voxy stack without
-        // bundling Voxy itself or any proprietary mod code.
-        if (selectedId.contains("zink", ignoreCase = true)) {
-            val pluginZink = pluginRenderers.firstOrNull {
-                it.rendererId.contains("zink", ignoreCase = true) ||
-                    it.displayName.contains("kopper zink", ignoreCase = true) ||
-                    it.libraryName.contains("glxshim", ignoreCase = true)
+        // 3. Match MobileGL specifically (berbeda dengan MobileGlues!)
+        if (selectedId.contains("mobilegl", ignoreCase = true) && !selectedId.contains("mobileglue", ignoreCase = true)) {
+            val pluginMobileGL = pluginRenderers.find {
+                it.id.equals(selectedId, ignoreCase = true) ||
+                it.displayName.equals("MobileGL", ignoreCase = true) ||
+                it.pluginPackageName == "top.mobilegl.plugin"
             }
-            if (pluginZink != null) {
-                return pluginZink
-            }
-            if (File(nativeLibDir, RENDERER_ZINK.libraryName).exists()) {
-                return RENDERER_ZINK
+            if (pluginMobileGL != null) {
+                return pluginMobileGL
             }
         }
 
@@ -286,7 +276,7 @@ object NuxRendererRegistry {
             }
         }
 
-        // 5. Auto mode
+        // 4. Auto mode
         if (selectedId.equals("auto", ignoreCase = true)) {
             val isModernMc = isModernMinecraft(mcVersion)
             return if (isModernMc && hasNgGl4es) {
@@ -302,13 +292,13 @@ object NuxRendererRegistry {
             }
         }
 
-        // 6. If requested target .so exists in nativeLibDir
+        // 5. If requested target .so exists in nativeLibDir
         val targetSo = File(nativeLibDir, requested.libraryName)
         if (targetSo.exists()) {
             return requested
         }
 
-        // 7. Fallback aman jika library target tidak ada di nativeLibDir
+        // 6. Fallback aman jika library target tidak ada di nativeLibDir
         return if (hasNgGl4es) RENDERER_KRYPTON else if (hasMobileGlues) RENDERER_MOBILEGLUES else RENDERER_GL4ES
     }
 

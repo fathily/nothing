@@ -16,8 +16,20 @@ if (localPropertiesFile.exists()) {
 val rawServerUrl: String = System.getenv("NUX_SERVER_URL")?.takeIf { it.isNotBlank() }
     ?: localProperties.getProperty("nux.server.url")
     ?: ""
-val appVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 14
-val appVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.3"
+val rawServerApiKey: String = System.getenv("NUX_SERVER_API_KEY")?.takeIf { it.isNotBlank() }
+    ?: localProperties.getProperty("nux.server.api.key")
+    ?: ""
+val rawAiApiKey: String = System.getenv("NUX_AI_API_KEY")?.takeIf { it.isNotBlank() }
+    ?: localProperties.getProperty("nux.ai.api.key")
+    ?: ""
+val rawAiApiKey2: String = System.getenv("NUX_AI_API_KEY_2")?.takeIf { it.isNotBlank() }
+    ?: localProperties.getProperty("nux.ai.api.key2")
+    ?: ""
+val rawAiApiKey3: String = System.getenv("NUX_AI_API_KEY_3")?.takeIf { it.isNotBlank() }
+    ?: localProperties.getProperty("nux.ai.api.key3")
+    ?: ""
+val appVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 17
+val appVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.6"
 val requestedAbi = System.getenv("APK_ABI")?.trim()?.lowercase() ?: "universal"
 
 android {
@@ -32,6 +44,10 @@ android {
         versionName = appVersionName
 
         buildConfigField("String", "SERVER_BASE_URL", "\"$rawServerUrl\"")
+        buildConfigField("String", "SERVER_API_KEY", "\\"$rawServerApiKey\\"")
+        buildConfigField("String", "DEFAULT_AI_API_KEY", "\\"$rawAiApiKey\\"")
+        buildConfigField("String", "DEFAULT_AI_API_KEY_2", "\\"$rawAiApiKey2\\"")
+        buildConfigField("String", "DEFAULT_AI_API_KEY_3", "\\"$rawAiApiKey3\\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -17,7 +17,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import com.israadev.nuxlauncher.core.lang.NuxLanguageManager
+import com.israadev.nuxlauncher.core.lang.tr
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.Close
@@ -36,19 +41,19 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.israadev.nuxlauncher.R
 import com.israadev.nuxlauncher.GameActivity
 import java.io.File
 import java.io.FileOutputStream
 import com.israadev.nuxlauncher.core.account.AccountManager
 import com.israadev.nuxlauncher.core.auth.AuthService
+import com.israadev.nuxlauncher.core.crash.AICrashAnalyzer
 import com.israadev.nuxlauncher.core.models.LauncherSettings
 import com.israadev.nuxlauncher.core.renderer.NuxRendererRegistry
 import com.israadev.nuxlauncher.core.renderer.NuxRendererPluginManager
 import com.israadev.nuxlauncher.core.renderer.NuxRendererInfo
 import com.israadev.nuxlauncher.core.settings.SettingsManager
-import com.israadev.nuxlauncher.core.runtime.JavaRuntimeManager
+import com.israadev.nuxlauncher.core.recorder.ScreenRecordManager
 import com.israadev.nuxlauncher.core.utils.NuxVersionUtils
 import com.israadev.nuxlauncher.ui.components.*
 import com.israadev.nuxlauncher.ui.dialogs.NuxRendererV2ConfigDialog
@@ -71,6 +76,10 @@ fun SettingsScreen(
     val launcherUser by AccountManager.launcherUser.collectAsState()
 
     var activeSettingsTab by remember { mutableStateOf("profile") } // "profile" or "game"
+    val availableLanguages by NuxLanguageManager.availableLanguages.collectAsState()
+    val activeLanguage by NuxLanguageManager.currentLanguage.collectAsState()
+    var isTopLangMenuExpanded by remember { mutableStateOf(false) }
+    var isCardLangMenuExpanded by remember { mutableStateOf(false) }
 
     // Profile state
     var editUsername by remember(launcherUser?.username) { mutableStateOf(launcherUser?.username ?: "") }
@@ -82,6 +91,7 @@ fun SettingsScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showPremiumDialog by remember { mutableStateOf(false) }
     var premiumInitialPrompt by remember { mutableStateOf<String?>(null) }
+
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -98,104 +108,61 @@ fun SettingsScreen(
                     )
                     updateRes.onSuccess {
                         AccountManager.updateProfile(context, newPhotoUrl = cloudUrl)
-                        Toast.makeText(context, "Foto profil berhasil diperbarui!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Profile picture updated successfully!", Toast.LENGTH_SHORT).show()
                     }.onFailure { err ->
-                        Toast.makeText(context, "Gagal update profil: ${err.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Failed to update profile: ${err.message}", Toast.LENGTH_LONG).show()
                     }
                 }.onFailure { err ->
-                    Toast.makeText(context, "Gagal upload gambar: ${err.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Failed to upload image: ${err.message}", Toast.LENGTH_LONG).show()
                 }
                 isUploadingAvatar = false
             }
         }
     }
 
-    var heroAnimationEnabled by remember(currentSettings.heroAnimationEnabled) { mutableStateOf(currentSettings.heroAnimationEnabled) }
-    var heroAnimationVideoPath by remember(currentSettings.heroAnimationVideoPath) { mutableStateOf(currentSettings.heroAnimationVideoPath) }
-    var heroAnimationRotation by remember(currentSettings.heroAnimationRotation) { mutableIntStateOf(currentSettings.heroAnimationRotation) }
-
-    val videoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val retriever = MediaMetadataRetriever()
-                    retriever.setDataSource(context, uri)
-                    val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    val durationMs = durationStr?.toLongOrNull() ?: 0L
-                    retriever.release()
-
-                    if (durationMs > 20_500L) {
-                        val seconds = (durationMs / 1000f).roundToInt()
-                        Toast.makeText(context, "Durasi video terlalu panjang ($seconds dtk)! Maksimum 20 detik.", Toast.LENGTH_LONG).show()
-                        return@launch
-                    }
-
-                    // Save 100% locally to private app filesDir (zero cloud)
-                    val destFile = File(context.filesDir, "hero_banner.mp4")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        FileOutputStream(destFile).use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-
-                    heroAnimationVideoPath = destFile.absolutePath
-                    heroAnimationEnabled = true
-                    val updated = currentSettings.copy(
-                        heroAnimationEnabled = true,
-                        heroAnimationVideoPath = destFile.absolutePath
-                    )
-                    SettingsManager.updateSettings(context, updated)
-                    Toast.makeText(context, "Animasi banner berhasil disimpan & diaktifkan!", Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                    Toast.makeText(context, "Gagal memproses video: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
+    var aiAutoAnalyze by remember(currentSettings.aiAutoAnalyze) { mutableStateOf(currentSettings.aiAutoAnalyze) }
+    var aiApiKey by remember(currentSettings.aiApiKey) { mutableStateOf(currentSettings.aiApiKey) }
+    var aiModel by remember(currentSettings.aiModel) { mutableStateOf(currentSettings.aiModel) }
+    var recorderResolution by remember(currentSettings.recorderResolution) { mutableStateOf(currentSettings.recorderResolution) }
+    var recorderFps by remember(currentSettings.recorderFps) { mutableIntStateOf(currentSettings.recorderFps) }
+    var recorderAudioEnabled by remember(currentSettings.recorderAudioEnabled) { mutableStateOf(currentSettings.recorderAudioEnabled) }
+    var isTestingAiConnection by remember { mutableStateOf(false) }
+    var aiConnectionTestResult by remember { mutableStateOf<String?>(null) }
+    var isAiConnectionSuccess by remember { mutableStateOf(false) }
+    var showApiKeyPlaintext by remember { mutableStateOf(false) }
 
     fun handleSaveUsername() {
         val cleanName = editUsername.trim()
         if (cleanName.isBlank()) {
-            usernameError = "Username tidak boleh kosong"
+            usernameError = "Username cannot be empty"
             return
         }
         if (cleanName.length < 3 || cleanName.length > 20) {
-            usernameError = "Panjang username harus 3 - 20 karakter"
+            usernameError = "Username must be 3 - 20 characters"
             return
         }
         if (!cleanName.matches(Regex("^[a-zA-Z0-9_]+$"))) {
-            usernameError = "Hanya huruf, angka, dan garis bawah (_)"
+            usernameError = "Letters, numbers, and underscores (_) only"
             return
         }
         val user = launcherUser ?: return
+        val uid = user.uid
         if (cleanName == user.username) {
             usernameError = null
-            Toast.makeText(context, "Username tidak berubah.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Username unchanged.", Toast.LENGTH_SHORT).show()
             return
         }
 
         usernameError = null
         isSavingUsername = true
-
-        // Guest/cracked profile is fully local: do not require the NUX server.
-        if (user.email.equals("guest@local", ignoreCase = true) || user.tier.equals("cracked", ignoreCase = true)) {
-            AccountManager.updateProfile(context, newUsername = cleanName)
-            isSavingUsername = false
-            Toast.makeText(context, "Username lokal berhasil diubah menjadi $cleanName!", Toast.LENGTH_SHORT).show()
-            return
-        }
-
         scope.launch {
-            val res = AuthService.updateProfile(uid = user.uid, newUsername = cleanName)
+            val res = AuthService.updateProfile(uid = uid, newUsername = cleanName)
             res.onSuccess {
                 AccountManager.updateProfile(context, newUsername = cleanName)
-                Toast.makeText(context, "Username berhasil diubah menjadi $cleanName!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Username successfully changed to $cleanName!", Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
-                usernameError = err.message ?: "Gagal memperbarui username"
-                Toast.makeText(context, err.message ?: "Gagal memperbarui username", Toast.LENGTH_LONG).show()
+                usernameError = err.message ?: "Failed to update username"
+                Toast.makeText(context, err.message ?: "Failed to update username", Toast.LENGTH_LONG).show()
             }
             isSavingUsername = false
         }
@@ -211,12 +178,9 @@ fun SettingsScreen(
     var cursorSensitivity by remember(currentSettings.cursorSensitivity) { mutableIntStateOf(currentSettings.cursorSensitivity) }
     var captureSensitivity by remember(currentSettings.captureSensitivity) { mutableIntStateOf(currentSettings.captureSensitivity) }
     var mouseSizeDp by remember(currentSettings.mouseSizeDp) { mutableIntStateOf(currentSettings.mouseSizeDp) }
+    var physicalMouseMode by remember(currentSettings.physicalMouseMode) { mutableStateOf(currentSettings.physicalMouseMode) }
 
     var resolutionRatio by remember(currentSettings.resolutionRatio) { mutableIntStateOf(currentSettings.resolutionRatio) }
-    var gameResolutionMode by remember(currentSettings.gameResolutionMode) { mutableStateOf(currentSettings.gameResolutionMode) }
-    var customResolutionWidth by remember(currentSettings.customResolutionWidth) { mutableIntStateOf(currentSettings.customResolutionWidth) }
-    var customResolutionHeight by remember(currentSettings.customResolutionHeight) { mutableIntStateOf(currentSettings.customResolutionHeight) }
-    var showResolutionDialog by remember { mutableStateOf(false) }
     var autoOptimizeMC by remember(currentSettings.autoOptimizeMinecraft) { mutableStateOf(currentSettings.autoOptimizeMinecraft) }
     var sustainedPerf by remember(currentSettings.sustainedPerformanceMode) { mutableStateOf(currentSettings.sustainedPerformanceMode) }
     var selectedRenderer by remember(currentSettings.selectedRenderer) { mutableStateOf(currentSettings.selectedRenderer) }
@@ -243,10 +207,8 @@ fun SettingsScreen(
             cursorSensitivity = cursorSensitivity,
             captureSensitivity = captureSensitivity,
             mouseSizeDp = mouseSizeDp,
+            physicalMouseMode = physicalMouseMode,
             resolutionRatio = resolutionRatio,
-            gameResolutionMode = gameResolutionMode,
-            customResolutionWidth = customResolutionWidth.coerceIn(320, 3840),
-            customResolutionHeight = customResolutionHeight.coerceIn(240, 2160),
             autoOptimizeMinecraft = autoOptimizeMC,
             sustainedPerformanceMode = sustainedPerf,
             selectedRenderer = selectedRenderer,
@@ -254,23 +216,20 @@ fun SettingsScreen(
             graphicsApi = graphicsApi,
             zinkPreferSystemDriver = zinkPreferSystemDriver,
             vsyncInZink = vsyncInZink,
-            heroAnimationEnabled = heroAnimationEnabled,
-            heroAnimationVideoPath = heroAnimationVideoPath,
-            heroAnimationRotation = heroAnimationRotation
+            heroAnimationEnabled = currentSettings.heroAnimationEnabled,
+            heroAnimationVideoPath = currentSettings.heroAnimationVideoPath,
+            heroAnimationRotation = currentSettings.heroAnimationRotation,
+            aiAutoAnalyze = aiAutoAnalyze,
+            aiApiKey = aiApiKey,
+            aiModel = aiModel
         )
         SettingsManager.updateSettings(context, updated)
-    }
-
-    // Persist any in-progress local edits when leaving Settings, without writing to disk
-    // on every slider frame or every text keystroke.
-    DisposableEffect(Unit) {
-        onDispose { commitSettings() }
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(NuxColors.Background)
+            .background(Color.Transparent)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
     ) {
         // =========================================================================
@@ -301,13 +260,13 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Kembali",
+                            contentDescription = "Back",
                             tint = NuxColors.ForestGreen,
                             modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "DASHBOARD",
+                            text = tr("settings.dashboard_nav"),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
@@ -317,7 +276,7 @@ fun SettingsScreen(
                 }
 
                 Text(
-                    text = "SETTINGS",
+                    text = tr("settings.title"),
                     color = Color.White,
                     fontWeight = FontWeight.Black,
                     fontSize = 14.sp,
@@ -356,7 +315,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "PROFIL AKUN",
+                                text = tr("settings.tab_profile"),
                                 color = if (isProfileTab) Color.White else NuxColors.GrayNeutral,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.5.sp
@@ -385,7 +344,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "PREFERENSI GAME",
+                                text = tr("settings.tab_game"),
                                 color = if (isGameTab) Color.White else NuxColors.GrayNeutral,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.5.sp
@@ -393,29 +352,30 @@ fun SettingsScreen(
                         }
                     }
 
-                    val isBannerTab = activeSettingsTab == "banner"
+                    // TAB 3: AI Analitik Crash
+                    val isAiTab = activeSettingsTab == "ai"
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(4.dp))
                             .background(
-                                if (isBannerTab) NuxColors.ForestGreen else Color.Transparent
+                                if (isAiTab) NuxColors.ForestGreen else Color.Transparent
                             )
-                            .clickable { activeSettingsTab = "banner" }
+                            .clickable { activeSettingsTab = "ai" }
                             .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Outlined.VideoLibrary,
+                                imageVector = Icons.Outlined.AutoFixHigh,
                                 contentDescription = null,
-                                tint = if (isBannerTab) Color.White else NuxColors.GrayNeutral,
+                                tint = if (isAiTab) Color.White else NuxColors.GrayNeutral,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "ANIMASI BANNER",
-                                color = if (isBannerTab) Color.White else NuxColors.GrayNeutral,
+                                text = tr("settings.tab_ai"),
+                                color = if (isAiTab) Color.White else NuxColors.GrayNeutral,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.5.sp
                             )
@@ -424,11 +384,100 @@ fun SettingsScreen(
                 }
             }
 
-            // Hardware Specs Badges
+            // Top Right: Language Dropdown Capsule & Hardware Specs Badges
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Interactive Language Selector Capsule
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(NuxColors.SurfaceElevated, RoundedCornerShape(6.dp))
+                            .border(1.dp, NuxColors.MintGreen.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                            .clickable { isTopLangMenuExpanded = true }
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(text = activeLanguage.flag, fontSize = 12.sp)
+                            Text(
+                                text = activeLanguage.name,
+                                color = NuxColors.MintGreen,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Select Language",
+                                tint = Color(0xFFA1A1AA),
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = isTopLangMenuExpanded,
+                        onDismissRequest = { isTopLangMenuExpanded = false },
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = Color(0xF212141C),
+                        shadowElevation = 16.dp,
+                        border = BorderStroke(1.dp, Color(0x33FFFFFF))
+                    ) {
+                        availableLanguages.forEach { lang ->
+                            val isSelected = lang.code.equals(activeLanguage.code, ignoreCase = true)
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(text = lang.flag, fontSize = 15.sp)
+                                            Column {
+                                                Text(
+                                                    text = lang.name,
+                                                    color = if (isSelected) NuxColors.MintGreen else Color.White,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    fontSize = 11.sp
+                                                )
+                                                if (lang.author.isNotBlank()) {
+                                                    Text(
+                                                        text = "By ${lang.author}",
+                                                        color = Color(0xFFA1A1AA),
+                                                        fontSize = 8.5.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = "Selected",
+                                                tint = NuxColors.ForestGreen,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    NuxLanguageManager.setLanguage(context, lang.code)
+                                    isTopLangMenuExpanded = false
+                                    Toast.makeText(context, "${lang.flag} ${lang.name}", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .height(26.dp)
@@ -501,7 +550,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "FOTO PROFIL & IDENTITAS",
+                                text = "PROFILE PICTURE & IDENTITY",
                                 fontWeight = FontWeight.Black,
                                 fontSize = 12.sp,
                                 color = Color.White
@@ -526,7 +575,7 @@ fun SettingsScreen(
                             ) {
                                 NuxNetworkImage(
                                     model = selectedPreviewUri ?: launcherUser?.photoURL?.takeIf { it.isNotBlank() },
-                                    contentDescription = "Avatar Profil",
+                                    contentDescription = "Profile Avatar",
                                     modifier = Modifier.fillMaxSize(),
                                     fallbackInitials = launcherUser?.username ?: "NUX",
                                     shape = RoundedCornerShape(8.dp)
@@ -568,7 +617,7 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (isUploadingAvatar) "MENGUNGGAH..." else "GANTI FOTO PROFIL",
+                                        text = if (isUploadingAvatar) tr("common.loading") else tr("settings.btn_change_avatar"),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
                                         color = Color.White
@@ -576,7 +625,7 @@ fun SettingsScreen(
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Pilih gambar dari galeri HP. Otomatis disinkronkan ke cloud & voice room.",
+                                    text = "Choose image from device gallery. Automatically synced to cloud & voice rooms.",
                                     fontSize = 9.5.sp,
                                     color = NuxColors.GrayNeutral,
                                     lineHeight = 12.sp
@@ -598,9 +647,9 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Email Terdaftar", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
+                                Text("Registered Email", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
                                 Text(
-                                    text = launcherUser?.email?.ifBlank { "Offline / Guest" } ?: "-",
+                                    text = com.israadev.nuxlauncher.core.utils.PrivacyMasker.maskEmail(launcherUser?.email),
                                     fontSize = 10.5.sp,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold
@@ -614,34 +663,62 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Status Lisensi", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
-                                val tier = launcherUser?.tier?.lowercase()
-                                val isCrackedGuest = launcherUser?.email.equals("guest@local", ignoreCase = true) ||
-                                    tier == "cracked"
-
-                                val tierText = when {
-                                    isCrackedGuest -> "CRACKED LICENSE"
-                                    launcherUser?.isActivated == true -> when (tier) {
-                                        "monthly" -> "PREMIUM BULANAN"
-                                        "yearly" -> "PREMIUM TAHUNAN"
-                                        else -> "PREMIUM LIFETIME"
+                                Text("License Status", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
+                                val isVip = launcherUser?.isActivated == true
+                                val tierText = if (isVip) {
+                                    when (launcherUser?.tier?.lowercase()) {
+                                        "monthly" -> "MONTHLY PREMIUM"
+                                        "yearly" -> "YEARLY PREMIUM"
+                                        else -> "LIFETIME PREMIUM"
                                     }
-                                    else -> "TIDAK AKTIF"
+                                } else {
+                                    "FREE MEMBER"
                                 }
-
                                 NuxBadge(
                                     text = tierText,
-                                    backgroundColor = if (isCrackedGuest || launcherUser?.isActivated == true) {
-                                        NuxColors.ForestGreen.copy(alpha = 0.2f)
-                                    } else {
-                                        NuxColors.Coral.copy(alpha = 0.2f)
-                                    },
-                                    textColor = if (isCrackedGuest || launcherUser?.isActivated == true) {
-                                        NuxColors.MintGreen
-                                    } else {
-                                        NuxColors.Coral
-                                    }
+                                    backgroundColor = if (isVip) Color(0xFFF59E0B).copy(alpha = 0.2f) else NuxColors.SurfaceElevated,
+                                    textColor = if (isVip) Color(0xFFFBBF24) else Color(0xFF94A3B8)
                                 )
+                            }
+
+                            // Tombol Buka Showcase & Upgrade NUX Premium
+                            val isUserVip = launcherUser?.isActivated == true
+                            NuxButton(
+                                onClick = {
+                                    premiumInitialPrompt = if (isUserVip) "Your NUX Premium status is currently active!" else null
+                                    showPremiumDialog = true
+                                },
+                                backgroundColor = if (isUserVip) Color(0xFF1E1710) else Color(0xFFF59E0B),
+                                contentColor = if (isUserVip) Color(0xFFFBBF24) else Color.Black,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(30.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    if (isUserVip) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_vip_crown),
+                                            contentDescription = null,
+                                            tint = Color(0xFFFBBF24),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_vip_crown),
+                                            contentDescription = null,
+                                            tint = Color.Black,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isUserVip) "PREMIUM STATUS & MANAGE KEY" else "UPGRADE TO NUX PREMIUM",
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp
+                                    )
+                                }
                             }
 
                             HorizontalDivider(color = NuxColors.CardBorder, thickness = 0.5.dp)
@@ -651,7 +728,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Platform Akun", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
+                                Text("Account Platform", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
                                 NuxBadge(
                                     text = "ANDROID MOBILE",
                                     backgroundColor = NuxColors.SurfaceElevated,
@@ -666,12 +743,145 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Akun UID", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
+                                Text("Account UID", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
                                 Text(
                                     text = launcherUser?.uid?.take(16) ?: "-",
                                     fontSize = 9.5.sp,
                                     color = NuxColors.GrayNeutral
                                 )
+                            }
+
+                            HorizontalDivider(color = NuxColors.CardBorder, thickness = 0.5.dp)
+
+                            // Language Settings Card
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(NuxColors.SurfaceElevated, RoundedCornerShape(6.dp))
+                                    .border(1.dp, NuxColors.CardBorder, RoundedCornerShape(6.dp))
+                                    .padding(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Language,
+                                                contentDescription = null,
+                                                tint = NuxColors.ForestGreen,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = tr("settings.language_label"),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = tr("settings.language_desc"),
+                                            fontSize = 8.5.sp,
+                                            color = NuxColors.GrayNeutral
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.width(6.dp))
+
+                                    Box {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(NuxColors.SurfaceInput, RoundedCornerShape(6.dp))
+                                                .border(1.dp, NuxColors.MintGreen.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                                .clickable { isCardLangMenuExpanded = true }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(text = activeLanguage.flag, fontSize = 12.sp)
+                                                Text(
+                                                    text = activeLanguage.name,
+                                                    color = NuxColors.MintGreen,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 9.5.sp
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                                    contentDescription = "Dropdown",
+                                                    tint = Color(0xFFA1A1AA),
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
+
+                                        DropdownMenu(
+                                            expanded = isCardLangMenuExpanded,
+                                            onDismissRequest = { isCardLangMenuExpanded = false },
+                                            shape = RoundedCornerShape(12.dp),
+                                            containerColor = Color(0xF212141C),
+                                            shadowElevation = 16.dp,
+                                            border = BorderStroke(1.dp, Color(0x33FFFFFF))
+                                        ) {
+                                            availableLanguages.forEach { lang ->
+                                                val isSelected = lang.code.equals(activeLanguage.code, ignoreCase = true)
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Row(
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                            ) {
+                                                                Text(text = lang.flag, fontSize = 15.sp)
+                                                                Column {
+                                                                    Text(
+                                                                        text = lang.name,
+                                                                        color = if (isSelected) NuxColors.MintGreen else Color.White,
+                                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                                        fontSize = 11.sp
+                                                                    )
+                                                                    if (lang.author.isNotBlank()) {
+                                                                        Text(
+                                                                            text = "By ${lang.author}",
+                                                                            color = Color(0xFFA1A1AA),
+                                                                            fontSize = 8.5.sp
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (isSelected) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Check,
+                                                                    contentDescription = "Selected",
+                                                                    tint = NuxColors.ForestGreen,
+                                                                    modifier = Modifier.size(15.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        NuxLanguageManager.setLanguage(context, lang.code)
+                                                        isCardLangMenuExpanded = false
+                                                        Toast.makeText(context, "${lang.flag} ${lang.name}", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             HorizontalDivider(color = NuxColors.CardBorder, thickness = 0.5.dp)
@@ -696,7 +906,7 @@ fun SettingsScreen(
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        text = "TENTANG & LISENSI OPEN SOURCE",
+                                        text = "ABOUT & OPEN SOURCE LICENSES",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 9.sp,
                                         color = Color.White
@@ -734,7 +944,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "GANTI USERNAME NUX",
+                                text = tr("settings.card_change_username"),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 12.sp,
                                 color = Color.White
@@ -742,7 +952,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Ubah Display Name Anda. Username berlaku unik global dan digunakan untuk nama in-game Minecraft serta obrolan voice room.",
+                            text = "Update your display name. Username is globally unique and used in Minecraft and voice rooms.",
                             fontSize = 9.5.sp,
                             color = NuxColors.GrayNeutral,
                             lineHeight = 13.sp
@@ -757,7 +967,7 @@ fun SettingsScreen(
                                 .padding(10.dp)
                         ) {
                             Text(
-                                text = "Username Baru",
+                                text = "New Username",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = NuxColors.GrayNeutral
@@ -770,7 +980,7 @@ fun SettingsScreen(
                                     editUsername = it
                                     usernameError = null
                                 },
-                                placeholder = "Contoh: AlexGamer99"
+                                placeholder = "e.g. AlexGamer99"
                             )
 
                             if (usernameError != null) {
@@ -785,7 +995,7 @@ fun SettingsScreen(
 
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "3 - 20 karakter alfanumerik & garis bawah (_).",
+                                text = "3 - 20 alphanumeric characters & underscores (_).",
                                 fontSize = 9.sp,
                                 color = NuxColors.GrayNeutral
                             )
@@ -809,7 +1019,7 @@ fun SettingsScreen(
                                         strokeWidth = 2.dp
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("MENYIMPAN...", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White)
+                                    Text("SAVING...", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White)
                                 } else {
                                     Icon(
                                         imageVector = Icons.Outlined.Check,
@@ -818,7 +1028,7 @@ fun SettingsScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("SIMPAN USERNAME", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White)
+                                    Text(tr("settings.btn_save_username"), fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White)
                                 }
                             }
                         }
@@ -834,14 +1044,14 @@ fun SettingsScreen(
                                 .padding(10.dp)
                         ) {
                             Text(
-                                text = "MANAJEMEN SESI AKUN",
+                                text = "ACCOUNT SESSION MANAGEMENT",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
                                 color = Color.White
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                text = "Keluar dari sesi akun saat ini di HP ini.",
+                                text = "Sign out of your active account session on this device.",
                                 fontSize = 9.5.sp,
                                 color = NuxColors.GrayNeutral
                             )
@@ -864,7 +1074,7 @@ fun SettingsScreen(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("KELUAR DARI AKUN (LOGOUT)", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = NuxColors.Coral)
+                                Text(tr("sidebar.logout"), fontWeight = FontWeight.Bold, fontSize = 10.sp, color = NuxColors.Coral)
                             }
                         }
                     }
@@ -908,7 +1118,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "ALOKASI RAM & JVM MEMORY",
+                                text = tr("settings.section_ram"),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 12.sp,
                                 color = Color.White
@@ -929,7 +1139,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Maksimum RAM (-Xmx)",
+                                    text = tr("settings.ram_max_label"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -962,8 +1172,8 @@ fun SettingsScreen(
                                 value = ramMb.toFloat(),
                                 onValueChange = {
                                     ramMb = ((it / 128).roundToInt() * 128).coerceIn(512, maxAllocatableRam)
+                                    commitSettings()
                                 },
-                                onValueChangeFinished = { commitSettings() },
                                 valueRange = 512f..maxAllocatableRam.toFloat(),
                                 steps = ((maxAllocatableRam - 512) / 128) - 1,
                                 colors = SliderDefaults.colors(
@@ -977,7 +1187,7 @@ fun SettingsScreen(
 
                             // Quick RAM Presets
                             Text(
-                                text = "Preset Cepat:",
+                                text = tr("settings.ram_quick_presets"),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = NuxColors.GrayNeutral
@@ -1022,117 +1232,10 @@ fun SettingsScreen(
                             }
                         }
 
-                        // Java Runtime Selector
-                        val runtimeOptions = listOf(
-                            "auto" to "AUTO",
-                            "jre-8" to "JAVA 8",
-                            "jre-17" to "JAVA 17",
-                            "jre-21" to "JAVA 21",
-                            "jre-25" to "JAVA 25"
-                        )
-
-                        fun runtimeSummary(runtimeId: String): String =
-                            if (runtimeId == "auto") "AUTO" else "JAVA " + runtimeId.removePrefix("jre-")
-
-                        fun runtimeSubtitle(runtimeId: String): String =
-                            if (runtimeId == "auto") {
-                                "Otomatis mengikuti versi Java yang dibutuhkan Minecraft"
-                            } else {
-                                "Java " + runtimeId.removePrefix("jre-") + " akan dipakai secara global"
-                            }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(NuxColors.SurfaceInput)
-                                .border(1.dp, NuxColors.CardBorder, RoundedCornerShape(6.dp))
-                                .padding(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Java Runtime Global",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = runtimeSubtitle(defaultRuntime),
-                                        fontSize = 8.5.sp,
-                                        color = NuxColors.GrayNeutral,
-                                        lineHeight = 12.sp
-                                    )
-                                }
-                                Text(
-                                    text = runtimeSummary(defaultRuntime),
-                                    color = NuxColors.MintGreen,
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .background(NuxColors.ForestGreen.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                        .border(1.dp, NuxColors.MintGreen.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 7.dp, vertical = 4.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                runtimeOptions.forEach { (runtimeId, label) ->
-                                    val selected = defaultRuntime.equals(runtimeId, ignoreCase = true)
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(36.dp)
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(if (selected) NuxColors.ForestGreen else NuxColors.SurfaceElevated)
-                                            .border(
-                                                1.dp,
-                                                if (selected) NuxColors.MintGreen else NuxColors.CardBorder,
-                                                RoundedCornerShape(5.dp)
-                                            )
-                                            .clickable {
-                                                defaultRuntime = runtimeId
-                                                commitSettings()
-                                                Toast.makeText(
-                                                    context,
-                                                    if (runtimeId == "auto") "Java diatur ke otomatis" else "Java global diatur ke " + runtimeId.removePrefix("jre-"),
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            color = if (selected) Color.White else NuxColors.GrayNeutral,
-                                            fontSize = 8.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Pilihan Java 8/17/21/25 berlaku global saat dipilih. AUTO memakai rekomendasi tiap versi Minecraft. Runtime akan disiapkan dari aset APK saat dibutuhkan.",
-                                fontSize = 8.sp,
-                                color = NuxColors.GrayNeutral,
-                                lineHeight = 11.sp
-                            )
-                        }
-
                         // Custom JVM Arguments
                         Column {
                             Text(
-                                text = "Custom JVM Arguments (Opsional)",
+                                text = tr("settings.jvm_args_label"),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = NuxColors.GrayNeutral
@@ -1140,8 +1243,11 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.height(3.dp))
                             NuxTextField(
                                 value = customJvmArgs,
-                                onValueChange = { customJvmArgs = it },
-                                placeholder = "Contoh: -XX:+UseG1GC -Dminecraft.applet.TargetDirectory=..."
+                                onValueChange = {
+                                    customJvmArgs = it
+                                    commitSettings()
+                                },
+                                placeholder = tr("settings.jvm_args_placeholder")
                             )
                         }
 
@@ -1157,7 +1263,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "GRAFIK & OPTIMASI MINECRAFT",
+                                text = tr("settings.section_graphics"),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 12.sp,
                                 color = Color.White
@@ -1184,7 +1290,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Renderer Grafik (Backend)",
+                                    text = tr("settings.renderer_card_title"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -1205,7 +1311,7 @@ fun SettingsScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Settings,
-                                                contentDescription = "Konfigurasi Renderer",
+                                                contentDescription = "Configure Renderer",
                                                 tint = NuxColors.MintGreen,
                                                 modifier = Modifier.size(14.dp)
                                             )
@@ -1226,7 +1332,7 @@ fun SettingsScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "GANTI",
+                                            text = "CHANGE",
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = NuxColors.MintGreen
@@ -1293,7 +1399,7 @@ fun SettingsScreen(
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Otomatis optimasi setting visual (Clouds, Shadows) untuk FPS maksimal",
+                                    text = "Automatically optimize visual settings (Clouds, Shadows) for peak FPS",
                                     fontSize = 9.5.sp,
                                     color = NuxColors.GrayNeutral
                                 )
@@ -1312,44 +1418,66 @@ fun SettingsScreen(
                             )
                         }
 
-                        // Game Resolution + native render scaling
+                        // Resolution Scaling
                         Column(
-                            modifier = Modifier.fillMaxWidth().background(NuxColors.SurfaceInput, RoundedCornerShape(6.dp)).border(1.dp, NuxColors.CardBorder, RoundedCornerShape(6.dp)).padding(10.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(NuxColors.SurfaceInput, RoundedCornerShape(6.dp))
+                                .border(1.dp, NuxColors.CardBorder, RoundedCornerShape(6.dp))
+                                .padding(10.dp)
                         ) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Resolusi Game Minecraft", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                    Text("Pilih resolusi dasar. Skala render berlaku ke semua mode.", fontSize = 9.5.sp, color = NuxColors.GrayNeutral)
-                                }
-                                Box(Modifier.height(28.dp).clip(RoundedCornerShape(5.dp)).background(NuxColors.ForestGreen.copy(alpha = 0.18f)).border(1.dp, NuxColors.MintGreen.copy(alpha = 0.45f), RoundedCornerShape(5.dp)).clickable { showResolutionDialog = true }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                                    Text("GANTI", fontSize = 9.5.sp, fontWeight = FontWeight.Black, color = NuxColors.MintGreen)
-                                }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = tr("settings.resolution_ratio_label"),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "$resolutionRatio%",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = NuxColors.MintGreen
+                                )
                             }
-                            Spacer(Modifier.height(7.dp))
-                            val resolutionLabel = when (gameResolutionMode) {
-                                "1920x1080" -> "1920 × 1080 (${resolutionRatio}%)"
-                                "4:3" -> "4:3 (${resolutionRatio}%)"
-                                "MCSX" -> "MCSX (1280 × 960) (${resolutionRatio}%)"
-                                "CUSTOM" -> "Custom (${customResolutionWidth} × ${customResolutionHeight}) (${resolutionRatio}%)"
-                                else -> if (resolutionRatio == 100) {
-                                    "Native (layar perangkat)"
-                                } else {
-                                    "Native (${resolutionRatio}%)"
-                                }
-                            }
-                            Text(resolutionLabel, fontSize = 10.5.sp, fontWeight = FontWeight.Black, color = NuxColors.MintGreen)
-                            Spacer(Modifier.height(7.dp))
-                            Text("Skala Render (semua resolusi)", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(50, 75, 100, 125).forEach { ratio ->
-                                    val isSelected = resolutionRatio == ratio && gameResolutionMode == "NATIVE"
-                                    Box(Modifier.weight(1f).height(24.dp).clip(RoundedCornerShape(4.dp)).background(if (isSelected) NuxColors.ForestGreen else NuxColors.SurfaceElevated).border(1.dp, if (isSelected) NuxColors.MintGreen else NuxColors.CardBorder, RoundedCornerShape(4.dp)).clickable { resolutionRatio = ratio; commitSettings() }, contentAlignment = Alignment.Center) {
-                                        Text("$ratio%", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (isSelected) Color.White else NuxColors.GrayNeutral)
+                                    val isSelected = resolutionRatio == ratio
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(24.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(
+                                                if (isSelected) NuxColors.ForestGreen else NuxColors.SurfaceElevated,
+                                                RoundedCornerShape(4.dp)
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (isSelected) NuxColors.MintGreen else NuxColors.CardBorder,
+                                                RoundedCornerShape(4.dp)
+                                            )
+                                            .clickable {
+                                                resolutionRatio = ratio
+                                                commitSettings()
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "$ratio%",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) Color.White else NuxColors.GrayNeutral
+                                        )
                                     }
                                 }
                             }
                         }
+
                         // Driver Vulkan Selector
                         Column(
                             modifier = Modifier
@@ -1359,13 +1487,13 @@ fun SettingsScreen(
                                 .padding(10.dp)
                         ) {
                             Text(
-                                text = "Driver Vulkan",
+                                text = "Vulkan Driver",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Text(
-                                text = "Pilih implementasi driver Vulkan yang digunakan sistem/game",
+                                text = "Select Vulkan driver implementation for system/game",
                                 fontSize = 9.5.sp,
                                 color = NuxColors.GrayNeutral
                             )
@@ -1413,13 +1541,13 @@ fun SettingsScreen(
                                 .padding(10.dp)
                         ) {
                             Text(
-                                text = "API Grafis",
+                                text = "Graphics API",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Text(
-                                text = "Atur API grafis yang digunakan oleh Minecraft modern 26.2+",
+                                text = "Configure graphics API used by modern Minecraft 26.2+",
                                 fontSize = 9.5.sp,
                                 color = NuxColors.GrayNeutral
                             )
@@ -1470,13 +1598,13 @@ fun SettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Gunakan Driver Vulkan Sistem",
+                                    text = tr("settings.vulkan_system_label"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Paksa menggunakan driver Vulkan bawaan sistem HP (bukan Turnip). Mempengaruhi perender Zink.",
+                                    text = "Force device system Vulkan driver instead of Turnip. Affects Zink renderer.",
                                     fontSize = 9.5.sp,
                                     color = NuxColors.GrayNeutral
                                 )
@@ -1511,13 +1639,13 @@ fun SettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Sinkronisasi Vertikal Zink",
+                                    text = tr("settings.vsync_zink_label"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Aktifkan sinkronisasi vertikal (V-Sync) untuk perender Kopper Zink via antarmuka sistem.",
+                                    text = "Enable vertical synchronization (V-Sync) for Kopper Zink renderer.",
                                     fontSize = 9.5.sp,
                                     color = NuxColors.GrayNeutral
                                 )
@@ -1566,7 +1694,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "KONTROL MOUSE & SENTUHAN IN-GAME",
+                                text = tr("settings.section_mouse"),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 12.sp,
                                 color = Color.White
@@ -1574,7 +1702,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Pengaturan mode mouse untuk menu Minecraft (Inventory, Pause Menu, Chat, Crafting).",
+                            text = tr("settings.mouse_desc"),
                             fontSize = 9.5.sp,
                             color = NuxColors.GrayNeutral
                         )
@@ -1599,7 +1727,7 @@ fun SettingsScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "KUSTOMISASI KONTROL VIRTUAL",
+                                        text = tr("settings.virtual_controls_title"),
                                         fontWeight = FontWeight.Black,
                                         fontSize = 11.sp,
                                         color = Color.White
@@ -1607,7 +1735,7 @@ fun SettingsScreen(
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Ubah tata letak tombol, ukuran, transparansi, scroll hotbar, dan mapping input key Minecraft.",
+                                    text = tr("settings.virtual_controls_desc"),
                                     fontSize = 9.5.sp,
                                     color = NuxColors.GrayNeutral,
                                     lineHeight = 12.sp
@@ -1624,7 +1752,7 @@ fun SettingsScreen(
                                 ) {
                                     Icon(Icons.Outlined.Edit, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("BUKA GUI EDITOR", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White)
+                                    Text(tr("settings.btn_open_gui_editor"), fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color.White)
                                 }
                             }
                         }
@@ -1664,7 +1792,7 @@ fun SettingsScreen(
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "SLIDE (Trackpad)",
+                                            text = tr("settings.mouse_mode_slide_title"),
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Black,
                                             color = if (isSlide) NuxColors.MintGreen else Color.White
@@ -1672,7 +1800,7 @@ fun SettingsScreen(
                                     }
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
-                                        text = "Geser jari untuk kursor virtual, ketuk layar untuk klik item.",
+                                        text = tr("settings.mouse_mode_slide_desc"),
                                         fontSize = 9.sp,
                                         color = NuxColors.GrayNeutral,
                                         lineHeight = 11.sp
@@ -1710,7 +1838,7 @@ fun SettingsScreen(
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "CLICK (Direct)",
+                                            text = tr("settings.mouse_mode_click_title"),
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Black,
                                             color = if (isClick) NuxColors.MintGreen else Color.White
@@ -1718,7 +1846,7 @@ fun SettingsScreen(
                                     }
                                     Spacer(modifier = Modifier.height(3.dp))
                                     Text(
-                                        text = "Sentuh tombol atau slot menu langsung di mana jari menekan.",
+                                        text = tr("settings.mouse_mode_click_desc"),
                                         fontSize = 9.sp,
                                         color = NuxColors.GrayNeutral,
                                         lineHeight = 11.sp
@@ -1741,7 +1869,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Sensitivitas Kamera Game (Rotasi)",
+                                    text = tr("settings.camera_sensitivity_label"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -1762,8 +1890,10 @@ fun SettingsScreen(
                             }
                             Slider(
                                 value = captureSensitivity.toFloat(),
-                                onValueChange = { captureSensitivity = it.roundToInt() },
-                                onValueChangeFinished = { commitSettings() },
+                                onValueChange = {
+                                    captureSensitivity = it.roundToInt()
+                                    commitSettings()
+                                },
                                 valueRange = 50f..300f,
                                 steps = 25,
                                 colors = SliderDefaults.colors(
@@ -1788,7 +1918,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Sensitivitas Kursor Virtual (Menu)",
+                                    text = tr("settings.mouse_sensitivity_label"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -1809,8 +1939,10 @@ fun SettingsScreen(
                             }
                             Slider(
                                 value = cursorSensitivity.toFloat(),
-                                onValueChange = { cursorSensitivity = it.roundToInt() },
-                                onValueChangeFinished = { commitSettings() },
+                                onValueChange = {
+                                    cursorSensitivity = it.roundToInt()
+                                    commitSettings()
+                                },
                                 valueRange = 50f..300f,
                                 steps = 25,
                                 colors = SliderDefaults.colors(
@@ -1835,7 +1967,7 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Ukuran Kursor Virtual",
+                                    text = tr("settings.mouse_size_label"),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -1849,14 +1981,54 @@ fun SettingsScreen(
                             }
                             Slider(
                                 value = mouseSizeDp.toFloat(),
-                                onValueChange = { mouseSizeDp = it.roundToInt() },
-                                onValueChangeFinished = { commitSettings() },
+                                onValueChange = {
+                                    mouseSizeDp = it.roundToInt()
+                                    commitSettings()
+                                },
                                 valueRange = 16f..48f,
                                 steps = 16,
                                 colors = SliderDefaults.colors(
                                     thumbColor = NuxColors.MintGreen,
                                     activeTrackColor = NuxColors.ForestGreen,
                                     inactiveTrackColor = NuxColors.CardBorder
+                                )
+                            )
+                        }
+
+                        // Physical Mouse Mode Card (Zalith Style: Auto-Hide Virtual Cursor)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(NuxColors.SurfaceInput, RoundedCornerShape(6.dp))
+                                .border(1.dp, NuxColors.CardBorder, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Physical Mouse Mode (Auto-Hide)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Automatically hide virtual controls when external mouse is connected",
+                                    fontSize = 9.sp,
+                                    color = NuxColors.GrayNeutral
+                                )
+                            }
+                            Switch(
+                                checked = physicalMouseMode,
+                                onCheckedChange = {
+                                    physicalMouseMode = it
+                                    commitSettings()
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = NuxColors.MintGreen,
+                                    checkedTrackColor = NuxColors.ForestGreen,
+                                    uncheckedThumbColor = Color.Gray,
+                                    uncheckedTrackColor = NuxColors.CardBorder
                                 )
                             )
                         }
@@ -1878,13 +2050,14 @@ fun SettingsScreen(
                                     cursorSensitivity = reset.cursorSensitivity
                                     captureSensitivity = reset.captureSensitivity
                                     mouseSizeDp = reset.mouseSizeDp
+                                    physicalMouseMode = reset.physicalMouseMode
                                     resolutionRatio = reset.resolutionRatio
                                     autoOptimizeMC = reset.autoOptimizeMinecraft
                                     sustainedPerf = reset.sustainedPerformanceMode
-                                    heroAnimationEnabled = reset.heroAnimationEnabled
-                                    heroAnimationVideoPath = reset.heroAnimationVideoPath
-                                    heroAnimationRotation = reset.heroAnimationRotation
-                                    Toast.makeText(context, "Pengaturan di-reset ke default!", Toast.LENGTH_SHORT).show()
+                                    aiAutoAnalyze = reset.aiAutoAnalyze
+                                    aiApiKey = reset.aiApiKey
+                                    aiModel = reset.aiModel
+                                    Toast.makeText(context, "Settings reset to defaults!", Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier
                                     .weight(1f)
@@ -1895,7 +2068,7 @@ fun SettingsScreen(
                                 cornerRadius = 6.dp
                             ) {
                                 Text(
-                                    text = "RESET DEFAULT",
+                                    text = "RESET DEFAULTS",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.5.sp,
                                     color = NuxColors.Coral
@@ -1905,7 +2078,7 @@ fun SettingsScreen(
                             NuxButton(
                                 onClick = {
                                     commitSettings()
-                                    Toast.makeText(context, "Semua pengaturan tersimpan!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "All settings saved!", Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier
                                     .weight(1f)
@@ -1915,7 +2088,7 @@ fun SettingsScreen(
                                 cornerRadius = 6.dp
                             ) {
                                 Text(
-                                    text = "SIMPAN",
+                                    text = "SAVE",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.5.sp,
                                     color = Color.White
@@ -1927,7 +2100,7 @@ fun SettingsScreen(
             }
         } else {
             // =====================================================================
-            // ANIMASI BANNER BOX TAB (Hero Video MP4 + Live Interactive Preview)
+            // AI ANALITIK CRASH TAB (Konfigurasi Gemini AI / OpenRouter + Diagnostic)
             // =====================================================================
             Row(
                 modifier = Modifier
@@ -1935,10 +2108,10 @@ fun SettingsScreen(
                     .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // LEFT CARD: Pengaturan & Upload Video
+                // LEFT CARD: Pengaturan AI Engine, Model & API Key
                 NuxCard(
                     modifier = Modifier
-                        .weight(0.85f)
+                        .weight(0.95f)
                         .fillMaxHeight(),
                     backgroundColor = NuxColors.SurfaceElevated,
                     borderColor = NuxColors.CardBorder,
@@ -1949,226 +2122,242 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(10.dp)
+                            .padding(12.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Header
+                        // Section 1: Header & Switch Otomatis
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Outlined.VideoLibrary,
+                                imageVector = Icons.Outlined.AutoFixHigh,
                                 contentDescription = null,
                                 tint = NuxColors.ForestGreen,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "ANIMASI BANNER HERO",
+                                text = tr("settings.section_ai_crash"),
                                 fontWeight = FontWeight.Black,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 color = Color.White
                             )
                         }
 
-                        Text(
-                            text = "Ganti background banner Hero di Dashboard dengan video MP4 animasi berulang (looping). Jika dinonaktifkan, launcher akan kembali memakai gambar flat.",
-                            fontSize = 9.sp,
-                            color = NuxColors.GrayNeutral,
-                            lineHeight = 12.sp
-                        )
-
-                        // 1. Switch Aktifkan Animasi
+                        // Toggle Otomatis Analisis
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(NuxColors.SurfaceInput, RoundedCornerShape(6.dp))
                                 .border(1.dp, NuxColors.CardBorder, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Aktifkan Animasi Banner",
+                                    text = tr("settings.ai_auto_analyze_label"),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = if (heroAnimationEnabled) "Status: Aktif (Memutar video MP4)" else "Status: Nonaktif (Gambar Flat)",
-                                    fontSize = 8.5.sp,
-                                    color = if (heroAnimationEnabled) NuxColors.MintGreen else NuxColors.GrayNeutral
+                                    text = if (aiAutoAnalyze) "Active: AI analyzes crash logs automatically when game terminates unexpectedly."
+                                           else "Disabled (Default): AI analysis is triggered manually in crash dialogs to conserve quota.",
+                                    fontSize = 9.sp,
+                                    color = if (aiAutoAnalyze) NuxColors.MintGreen else NuxColors.GrayNeutral,
+                                    lineHeight = 12.sp
                                 )
                             }
                             Switch(
-                                checked = heroAnimationEnabled,
-                                onCheckedChange = { checked ->
-                                    if (checked && launcherUser?.isActivated != true) {
-                                        premiumInitialPrompt = "Kustomisasi Video Hero Banner MP4 hanya tersedia untuk member NUX Premium."
-                                        showPremiumDialog = true
-                                        return@Switch
-                                    }
-                                    val videoFile = File(context.filesDir, "hero_banner.mp4")
-                                    if (checked && (!videoFile.exists() || heroAnimationVideoPath.isBlank())) {
-                                        Toast.makeText(context, "Silakan pilih video MP4 terlebih dahulu!", Toast.LENGTH_SHORT).show()
-                                        videoPickerLauncher.launch("video/mp4")
-                                        return@Switch
-                                    }
-                                    heroAnimationEnabled = checked
+                                checked = aiAutoAnalyze,
+                                onCheckedChange = {
+                                    aiAutoAnalyze = it
                                     commitSettings()
                                 },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
                                     checkedTrackColor = NuxColors.ForestGreen,
-                                    uncheckedTrackColor = NuxColors.SurfaceElevated
+                                    uncheckedThumbColor = NuxColors.GrayNeutral,
+                                    uncheckedTrackColor = NuxColors.CardBorder
                                 )
                             )
                         }
 
-                        // 2. Rotasi / Orientasi Video
+                        // Section 2: API Key Configuration
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.Key,
+                                contentDescription = null,
+                                tint = NuxColors.ForestGreen,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = tr("settings.ai_api_key_label"),
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.sp,
+                                color = Color.White
+                            )
+                        }
+
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(NuxColors.SurfaceInput, RoundedCornerShape(6.dp))
                                 .border(1.dp, NuxColors.CardBorder, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Rotasi Video",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "${heroAnimationRotation}°",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = NuxColors.MintGreen
-                                )
-                            }
                             Text(
-                                text = "Sesuaikan orientasi jika video terbalik atau vertikal:",
-                                fontSize = 8.sp,
+                                text = "API Access Key (OpenRouter API Key):",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = NuxColors.GrayNeutral
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                val rotationAngles = listOf(0, 90, 180, 270)
-                                rotationAngles.forEach { angle ->
-                                    val isSelected = heroAnimationRotation == angle
-                                    Box(
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            NuxTextField(
+                                value = aiApiKey,
+                                onValueChange = {
+                                    aiApiKey = it
+                                    commitSettings()
+                                },
+                                placeholder = "Leave blank = Default launcher free quota",
+                                visualTransformation = if (showApiKeyPlaintext) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = if (showApiKeyPlaintext) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = null,
+                                        tint = NuxColors.GrayNeutral,
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .height(28.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(
-                                                if (isSelected) NuxColors.ForestGreen else NuxColors.SurfaceElevated
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (isSelected) NuxColors.MintGreen else NuxColors.CardBorder,
-                                                RoundedCornerShape(4.dp)
-                                            )
-                                            .clickable {
-                                                heroAnimationRotation = angle
-                                                commitSettings()
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "$angle°",
-                                            fontSize = 9.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) Color.White else NuxColors.GrayNeutral
-                                        )
-                                    }
+                                            .size(16.dp)
+                                            .clickable { showApiKeyPlaintext = !showApiKeyPlaintext }
+                                    )
                                 }
-                            }
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Supports OpenRouter 'sk-or-v1-...' format. If empty, launcher uses built-in free quota.",
+                                fontSize = 8.5.sp,
+                                color = NuxColors.GrayNeutral
+                            )
                         }
 
-                        // 3. Tombol Pilih / Ganti / Hapus Video
-                        val hasVideo = heroAnimationVideoPath.isNotBlank() && File(heroAnimationVideoPath).exists()
+                        // Test Connection & Save Action
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             NuxButton(
                                 onClick = {
-                                    if (launcherUser?.isActivated != true) {
-                                        premiumInitialPrompt = "Kustomisasi Video Hero Banner MP4 hanya tersedia untuk member NUX Premium."
-                                        showPremiumDialog = true
-                                    } else {
-                                        videoPickerLauncher.launch("video/mp4")
+                                    isTestingAiConnection = true
+                                    aiConnectionTestResult = null
+                                    scope.launch {
+                                        val res = AICrashAnalyzer.testConnection(aiApiKey, "")
+                                        isTestingAiConnection = false
+                                        res.onSuccess { msg ->
+                                            isAiConnectionSuccess = true
+                                            aiConnectionTestResult = msg
+                                        }.onFailure { err ->
+                                            isAiConnectionSuccess = false
+                                            aiConnectionTestResult = err.message ?: "Connection failed"
+                                        }
                                     }
                                 },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(30.dp),
+                                    .height(34.dp),
+                                backgroundColor = NuxColors.SurfaceInput,
+                                borderColor = NuxColors.CardBorder,
+                                contentColor = Color.White,
+                                cornerRadius = 6.dp,
+                                enabled = !isTestingAiConnection
+                            ) {
+                                if (isTestingAiConnection) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(12.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(tr("settings.btn_testing_ai"), fontWeight = FontWeight.Bold, fontSize = 9.5.sp, color = Color.White)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NetworkCheck,
+                                        contentDescription = null,
+                                        tint = NuxColors.MintGreen,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(tr("settings.btn_test_ai"), fontWeight = FontWeight.Bold, fontSize = 9.5.sp, color = Color.White)
+                                }
+                            }
+
+                            NuxButton(
+                                onClick = {
+                                    commitSettings()
+                                    Toast.makeText(context, "AI Analytics settings saved!", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp),
                                 backgroundColor = NuxColors.ForestGreen,
                                 contentColor = Color.White,
                                 cornerRadius = 6.dp
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.FileUpload,
+                                    imageVector = Icons.Outlined.Save,
                                     contentDescription = null,
+                                    tint = Color.White,
                                     modifier = Modifier.size(13.dp)
                                 )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = if (hasVideo) "GANTI VIDEO MP4" else "PILIH VIDEO DARI HP",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.5.sp
-                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(tr("settings.btn_save_settings"), fontWeight = FontWeight.Bold, fontSize = 9.5.sp, color = Color.White)
                             }
+                        }
 
-                            if (hasVideo) {
-                                NuxButton(
-                                    onClick = {
-                                        try {
-                                            val file = File(heroAnimationVideoPath)
-                                            if (file.exists()) file.delete()
-                                        } catch (e: Exception) {
-                                            e.printStackTrace()
-                                        }
-                                        heroAnimationVideoPath = ""
-                                        heroAnimationEnabled = false
-                                        commitSettings()
-                                        Toast.makeText(context, "Animasi banner dihapus, kembali ke gambar flat.", Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier
-                                        .weight(0.6f)
-                                        .height(30.dp),
-                                    backgroundColor = NuxColors.Coral.copy(alpha = 0.15f),
-                                    contentColor = NuxColors.Coral,
-                                    borderColor = NuxColors.Coral.copy(alpha = 0.35f),
-                                    cornerRadius = 6.dp
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(13.dp),
-                                        tint = NuxColors.Coral
+                        // Test Result Badge
+                        if (aiConnectionTestResult != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        if (isAiConnectionSuccess) NuxColors.MintGreen.copy(alpha = 0.15f)
+                                        else NuxColors.Coral.copy(alpha = 0.15f)
                                     )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("HAPUS", fontWeight = FontWeight.Bold, fontSize = 9.5.sp, color = NuxColors.Coral)
-                                }
+                                    .border(
+                                        1.dp,
+                                        if (isAiConnectionSuccess) NuxColors.MintGreen.copy(alpha = 0.4f)
+                                        else NuxColors.Coral.copy(alpha = 0.4f),
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isAiConnectionSuccess) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = if (isAiConnectionSuccess) NuxColors.MintGreen else NuxColors.Coral,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = aiConnectionTestResult!!,
+                                    fontSize = 9.sp,
+                                    color = if (isAiConnectionSuccess) Color.White else NuxColors.Coral,
+                                    lineHeight = 12.sp
+                                )
                             }
                         }
                     }
                 }
 
-                // RIGHT CARD: Live Interactive Preview
+                // RIGHT CARD: Status Sistem, Panduan & Keunggulan AI
                 NuxCard(
                     modifier = Modifier
-                        .weight(1.35f)
+                        .weight(1.05f)
                         .fillMaxHeight(),
                     backgroundColor = NuxColors.SurfaceElevated,
                     borderColor = NuxColors.CardBorder,
@@ -2179,226 +2368,133 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(12.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        // Header Right
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.weight(1f, fill = false),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Visibility,
+                                    imageVector = Icons.Outlined.Info,
                                     contentDescription = null,
                                     tint = NuxColors.ForestGreen,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(5.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "PRATINJAU BANNER",
+                                    text = "SYSTEM STATUS & CAPABILITIES",
                                     fontWeight = FontWeight.Black,
-                                    fontSize = 11.5.sp,
-                                    color = Color.White,
-                                    maxLines = 1
+                                    fontSize = 12.sp,
+                                    color = Color.White
                                 )
                             }
 
-                            val isPreviewVideoActive = heroAnimationEnabled &&
-                                    heroAnimationVideoPath.isNotBlank() &&
-                                    File(heroAnimationVideoPath).exists()
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(
-                                        if (isPreviewVideoActive) NuxColors.ForestGreen.copy(alpha = 0.2f) else NuxColors.SurfaceInput,
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (isPreviewVideoActive) NuxColors.MintGreen.copy(alpha = 0.4f) else NuxColors.CardBorder,
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                                contentAlignment = Alignment.Center
+                                    .background(NuxColors.MintGreen.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = if (isPreviewVideoActive) "• VIDEO AKTIF" else "• GAMBAR FLAT",
-                                    color = if (isPreviewVideoActive) NuxColors.MintGreen else NuxColors.GrayNeutral,
+                                    text = "ONLINE & READY",
+                                    color = NuxColors.MintGreen,
                                     fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
 
-                        Text(
-                            text = "Pratinjau real-time tampilan banner di Dashboard utama:",
-                            fontSize = 8.5.sp,
-                            color = NuxColors.GrayNeutral
-                        )
-
-                        // Box Mockup (True Replica of Dashboard Hero Banner)
-                        val mockupShape = RoundedCornerShape(16.dp)
-                        Box(
+                        // Penjelasan Kapabilitas AI
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(175.dp)
-                                .clip(mockupShape)
-                                .background(Color(0xFF0D0F14), mockupShape)
-                                .border(1.dp, NuxColors.CardBorder, mockupShape)
+                                .background(NuxColors.SurfaceInput, RoundedCornerShape(6.dp))
+                                .border(1.dp, NuxColors.CardBorder, RoundedCornerShape(6.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val isPreviewVideoActive = heroAnimationEnabled &&
-                                    heroAnimationVideoPath.isNotBlank() &&
-                                    File(heroAnimationVideoPath).exists()
+                            Text(
+                                text = tr("settings.ai_capabilities_title"),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
 
-                            if (isPreviewVideoActive) {
-                                HeroBannerVideoPlayer(
-                                    videoPath = heroAnimationVideoPath,
-                                    rotationDegrees = heroAnimationRotation,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Image(
-                                    painter = painterResource(id = R.drawable.mc_hero_bg),
-                                    contentDescription = "Minecraft Scenery",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                    alpha = 0.35f
-                                )
-                            }
+                            val features = listOf(
+                                "📦 Incompatible Mods & Conflicts" to "Accurately detects which mod caused the game to crash and identifies missing dependencies.",
+                                "🧠 RAM Allocation & OutOfMemoryError" to "Analyzes whether system RAM is insufficient or Java heap size is too small for the modpack.",
+                                "🎮 GPU Driver, Vulkan & Zink Shader" to "Diagnoses GL/GLES crashes, Turnip driver issues, or Minecraft shader compilation errors.",
+                                "☕ Java Runtime & ClassNotFound" to "Verifies compatibility between Java version (Java 8, 17, 21) and the installed Fabric/Forge version.",
+                                "⚡ Instant Fix Recommendations" to "Provides actionable 1-2-3 resolution steps that players can apply immediately without reading raw logs."
+                            )
 
-                            // Dark gradient overlay
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(
-                                                Color(0xF509090B),
-                                                Color(0xDC0D0F14),
-                                                Color(0x550D0F14)
-                                            )
-                                        )
-                                    )
-                                    .padding(horizontal = 18.dp, vertical = 14.dp)
-                            ) {
+                            features.forEach { (title, desc) ->
                                 Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top
                                 ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        // • FABRIC EDITION pill badge
-                                        Row(
-                                            modifier = Modifier
-                                                .background(Color(0xFF10B981).copy(alpha = 0.15f), RoundedCornerShape(8.dp))
-                                                .border(1.dp, Color(0xFF10B981).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(5.dp)
-                                                    .background(NuxColors.ForestGreen, CircleShape)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "FABRIC EDITION",
-                                                color = NuxColors.MintGreen,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.8.sp
-                                            )
-                                        }
-
-                                        Spacer(modifier = Modifier.height(5.dp))
-
-                                        // Large instance title
-                                        Text(
-                                            text = "MINECRAFT 1.21.4",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 20.sp,
-                                            letterSpacing = (-0.5).sp,
-                                            maxLines = 1
-                                        )
-
-                                        Spacer(modifier = Modifier.height(3.dp))
-
-                                        // Emerald gradient accent line
-                                        Box(
-                                            modifier = Modifier
-                                                .size(width = 36.dp, height = 3.dp)
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        colors = listOf(NuxColors.ForestGreen, NuxColors.MintGreen)
-                                                    ),
-                                                    CircleShape
-                                                )
-                                        )
-
-                                        Spacer(modifier = Modifier.height(5.dp))
-
-                                        // Subtitle
-                                        Text(
-                                            text = "Version 1.21.4 — Click PLAY to launch this instance and craft seamlessly.",
-                                            color = Color(0xFFA1A1AA),
-                                            fontSize = 10.sp,
-                                            lineHeight = 13.sp,
-                                            maxLines = 2
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.width(12.dp))
-
-                                    // Minimalist Cyber-Glass Play Button (Matching Dashboard)
-                                    val playBtnShape = RoundedCornerShape(14.dp)
-                                    Row(
+                                    Box(
                                         modifier = Modifier
-                                            .clip(playBtnShape)
-                                            .background(Color(0xFF181B22), playBtnShape)
-                                            .border(
-                                                width = 1.dp,
-                                                color = NuxColors.ForestGreen.copy(alpha = 0.5f),
-                                                shape = playBtnShape
-                                            )
-                                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .background(NuxColors.ForestGreen),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.PlayArrow,
-                                                contentDescription = "Action",
-                                                tint = Color(0xFF09090B),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-
+                                            .padding(top = 2.dp)
+                                            .size(5.dp)
+                                            .background(NuxColors.MintGreen, CircleShape)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
                                         Text(
-                                            text = "PLAY",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 14.sp,
-                                            letterSpacing = 1.sp
+                                            text = title,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = desc,
+                                            fontSize = 8.5.sp,
+                                            color = NuxColors.GrayNeutral,
+                                            lineHeight = 11.sp
                                         )
                                     }
                                 }
                             }
+                        }
+
+                        // Tips Dapatkan API Key Gratis
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(NuxColors.ForestGreen.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                                .border(1.dp, NuxColors.ForestGreen.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                .padding(10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Lightbulb,
+                                    contentDescription = null,
+                                    tint = NuxColors.MintGreen,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Want to Use a Personal API Key?",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NuxColors.MintGreen
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "1. Open openrouter.ai in your browser and sign up / log in\n" +
+                                       "2. Create an API Key in the 'Keys' menu (starts with 'sk-or-v1-...')\n" +
+                                       "3. Copy the key and paste it into the API Key field on the left\n" +
+                                       "4. Enjoy ultra-fast dedicated quota with the best AI models!",
+                                fontSize = 8.5.sp,
+                                color = Color.White.copy(alpha = 0.85f),
+                                lineHeight = 12.sp
+                            )
                         }
                     }
                 }
@@ -2411,7 +2507,7 @@ fun SettingsScreen(
                 onDismissRequest = { showLogoutDialog = false },
                 title = {
                     Text(
-                        text = "Keluar dari Akun?",
+                        text = "Sign Out of Account?",
                         fontWeight = FontWeight.Black,
                         fontSize = 14.sp,
                         color = Color.White
@@ -2419,7 +2515,7 @@ fun SettingsScreen(
                 },
                 text = {
                     Text(
-                        text = "Anda akan keluar dari sesi akun ${launcherUser?.username ?: ""}. Anda dapat login kembali kapan saja.",
+                        text = "You will be signed out of ${launcherUser?.username ?: ""}. You can log back in at any time.",
                         color = NuxColors.GrayNeutral,
                         fontSize = 11.sp
                     )
@@ -2430,14 +2526,14 @@ fun SettingsScreen(
                             showLogoutDialog = false
                             AccountManager.logout(context)
                             onNavigateBack()
-                            Toast.makeText(context, "Berhasil logout", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Signed out successfully", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.height(32.dp),
                         backgroundColor = NuxColors.Coral,
                         contentColor = Color.White,
                         cornerRadius = 6.dp
                     ) {
-                        Text("YA, KELUAR", fontWeight = FontWeight.Bold, fontSize = 10.5.sp)
+                        Text("YES, SIGN OUT", fontWeight = FontWeight.Bold, fontSize = 10.5.sp)
                     }
                 },
                 dismissButton = {
@@ -2448,7 +2544,7 @@ fun SettingsScreen(
                         contentColor = NuxColors.GrayNeutral,
                         cornerRadius = 6.dp
                     ) {
-                        Text("BATAL", fontWeight = FontWeight.Bold, fontSize = 10.5.sp)
+                        Text("CANCEL", fontWeight = FontWeight.Bold, fontSize = 10.5.sp)
                     }
                 },
                 containerColor = NuxColors.SurfaceElevated,
@@ -2456,42 +2552,7 @@ fun SettingsScreen(
             )
         }
 
-        // Game resolution selector
-    if (showResolutionDialog) {
-        Dialog(onDismissRequest = { showResolutionDialog = false }) {
-            NuxCard(Modifier.width(390.dp).fillMaxHeight(0.82f), backgroundColor = NuxColors.SurfaceElevated, shadowOffset = 6.dp, cornerRadius = 16.dp) {
-                Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("RESOLUSI GAME", fontWeight = FontWeight.Black, fontSize = 16.sp, color = Color.White)
-                            Text("Pilih resolusi dasar Minecraft. Skala render diterapkan setelahnya.", fontSize = 9.5.sp, color = NuxColors.GrayNeutral)
-                        }
-                        IconButton(onClick = { showResolutionDialog = false }) { Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = NuxColors.Coral) }
-                    }
-                    val modes = listOf("NATIVE" to "Native", "1920x1080" to "1920 × 1080", "4:3" to "4:3 (best fit for device)", "MCSX" to "MCSX (1280 × 960)", "CUSTOM" to "Custom…")
-                    modes.forEach { (id, label) ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (gameResolutionMode == id) NuxColors.ForestGreen.copy(alpha = 0.18f) else NuxColors.SurfaceInput).border(1.dp, if (gameResolutionMode == id) NuxColors.MintGreen else NuxColors.CardBorder, RoundedCornerShape(10.dp)).clickable { gameResolutionMode = id }, verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 11.dp)) {
-                                Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text(when (id) { "NATIVE" -> "Mengikuti resolusi layar perangkat"; "1920x1080" -> "16:9 fixed"; "4:3" -> "1440 × 1080"; "MCSX" -> "1280 × 960"; else -> "Masukkan ukuran sendiri" }, fontSize = 8.5.sp, color = NuxColors.GrayNeutral)
-                            }
-                            Box(Modifier.size(18.dp).border(2.dp, if (gameResolutionMode == id) NuxColors.MintGreen else NuxColors.GrayNeutral, CircleShape).padding(4.dp).background(if (gameResolutionMode == id) NuxColors.MintGreen else Color.Transparent, CircleShape))
-                            Spacer(Modifier.width(14.dp))
-                        }
-                    }
-                    if (gameResolutionMode == "CUSTOM") {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Column(Modifier.weight(1f)) { Text("WIDTH", fontSize = 9.sp, color = NuxColors.GrayNeutral, fontWeight = FontWeight.Bold); NuxTextField(value = customResolutionWidth.toString(), onValueChange = { customResolutionWidth = it.filter(Char::isDigit).toIntOrNull()?.coerceIn(320, 3840) ?: customResolutionWidth }, placeholder = "1280") }
-                            Column(Modifier.weight(1f)) { Text("HEIGHT", fontSize = 9.sp, color = NuxColors.GrayNeutral, fontWeight = FontWeight.Bold); NuxTextField(value = customResolutionHeight.toString(), onValueChange = { customResolutionHeight = it.filter(Char::isDigit).toIntOrNull()?.coerceIn(240, 2160) ?: customResolutionHeight }, placeholder = "720") }
-                        }
-                    }
-                    NuxButton(onClick = { commitSettings(); showResolutionDialog = false }, modifier = Modifier.fillMaxWidth().height(42.dp), backgroundColor = NuxColors.ForestGreen, contentColor = Color.White, cornerRadius = 8.dp) { Text("TERAPKAN RESOLUSI", fontWeight = FontWeight.Black, fontSize = 11.sp) }
-                    Text("Perubahan diterapkan saat Minecraft dijalankan ulang.", fontSize = 8.5.sp, color = NuxColors.GrayNeutral)
-                }
-            }
-        }
-    }
-    // Renderer Selection Dialog (Landscape Optimized with NuxDialog)
+        // Renderer Selection Dialog (Landscape Optimized with NuxDialog)
         if (showRendererDialog) {
             LaunchedEffect(Unit) {
                 NuxRendererPluginManager.scanPlugins(context)
@@ -2522,13 +2583,13 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "PILIH RENDERER GRAFIK",
+                                    text = "SELECT GRAPHICS RENDERER",
                                     fontWeight = FontWeight.Black,
                                     fontSize = 13.sp,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Sesuaikan backend grafis dengan Minecraft & GPU perangkat",
+                                    text = "Match graphics backend with Minecraft version & device GPU",
                                     fontSize = 9.5.sp,
                                     color = NuxColors.GrayNeutral
                                 )
@@ -2540,7 +2601,7 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Tutup",
+                                contentDescription = "Close",
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -2574,7 +2635,7 @@ fun SettingsScreen(
                                         selectedRenderer = rendererItem.id
                                         commitSettings()
                                         showRendererDialog = false
-                                        Toast.makeText(context, "Renderer diubah ke: ${rendererItem.displayName}", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Renderer changed to: ${rendererItem.displayName}", Toast.LENGTH_SHORT).show()
                                     }
                                     .padding(8.dp)
                             ) {
@@ -2594,7 +2655,7 @@ fun SettingsScreen(
                                                     selectedRenderer = rendererItem.id
                                                     commitSettings()
                                                     showRendererDialog = false
-                                                    Toast.makeText(context, "Renderer diubah ke: ${rendererItem.displayName}", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, "Renderer changed to: ${rendererItem.displayName}", Toast.LENGTH_SHORT).show()
                                                 },
                                                 colors = RadioButtonDefaults.colors(
                                                     selectedColor = NuxColors.ForestGreen,
@@ -2627,7 +2688,7 @@ fun SettingsScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.Settings,
-                                                        contentDescription = "Konfigurasi ${rendererItem.displayName}",
+                                                        contentDescription = "Configure ${rendererItem.displayName}",
                                                         tint = NuxColors.MintGreen,
                                                         modifier = Modifier.size(13.dp)
                                                     )
@@ -2662,7 +2723,7 @@ fun SettingsScreen(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "Kesesuaian: ${rendererItem.compatibility}",
+                                        text = "Compatibility: ${rendererItem.compatibility}",
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = NuxColors.MintGreen,
@@ -2686,7 +2747,7 @@ fun SettingsScreen(
                             contentColor = Color.White,
                             cornerRadius = 6.dp
                         ) {
-                            Text("TUTUP", fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                            Text("CLOSE", fontWeight = FontWeight.Bold, fontSize = 10.sp)
                         }
                     }
                 }
@@ -2720,17 +2781,22 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("⚠️", fontSize = 16.sp)
+                            Icon(
+                                painter = painterResource(R.drawable.ic_warning_triangle),
+                                contentDescription = null,
+                                tint = Color(0xFFFBBF24),
+                                modifier = Modifier.size(18.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "PERINGATAN DRIVER ADRENO",
+                                text = "ADRENO DRIVER WARNING",
                                 color = Color(0xFFFBBF24),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 13.sp
                             )
                         }
                         Text(
-                            text = "Launcher mendeteksi perangkatmu menggunakan GPU Adreno. Mengaktifkan opsi ini dapat menyebabkan perender Zink tidak berfungsi atau crash. Apakah Anda yakin ingin mengaktifkannya?",
+                            text = "Launcher detected an Adreno GPU. Enabling this option may cause Zink renderer to malfunction or crash. Are you sure you want to proceed?",
                             color = Color(0xFFD4D4D8),
                             fontSize = 11.sp,
                             lineHeight = 16.sp
@@ -2751,7 +2817,7 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        "BATAL",
+                                        "CANCEL",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
                                     )

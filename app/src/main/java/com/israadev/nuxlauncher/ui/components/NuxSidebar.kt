@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,186 +33,155 @@ import com.israadev.nuxlauncher.core.social.NuxSocialManager
 import com.israadev.nuxlauncher.ui.theme.NuxColors
 import com.israadev.nuxlauncher.ui.theme.resp
 
+import com.israadev.nuxlauncher.core.lang.tr
+
 data class NuxNavItem(
     val id: String,
     val icon: ImageVector,
-    val contentDescription: String
+    val labelKey: String
 )
 
 val NUX_NAV_ITEMS = listOf(
-    NuxNavItem("home", Icons.Outlined.Home, "Home"),
-    NuxNavItem("accounts", Icons.Outlined.Person, "Accounts"),
-    NuxNavItem("mods", Icons.Outlined.Extension, "Mods"),
-    NuxNavItem("sandbox", Icons.Outlined.DeveloperBoard, "Sandbox VM"),
-    NuxNavItem("ai", Icons.Outlined.Psychology, "NuxGen AI"),
-    NuxNavItem("recorder", Icons.Outlined.Videocam, "Screen Recorder"),
-    NuxNavItem("servers", Icons.Outlined.Dns, "Multiplayer Servers"),
-    NuxNavItem("friends", Icons.Outlined.Group, "Friends"),
-    NuxNavItem("settings", Icons.Outlined.Settings, "Settings")
+    NuxNavItem("home", Icons.Outlined.Home, "sidebar.home"),
+    NuxNavItem("friends", Icons.Outlined.Group, "sidebar.friends"),
+    NuxNavItem("accounts", Icons.Outlined.Person, "sidebar.accounts"),
+    NuxNavItem("mods", Icons.Outlined.Extension, "sidebar.mods"),
+    NuxNavItem("ai", Icons.Outlined.Psychology, "sidebar.ai"),
+    NuxNavItem("settings", Icons.Outlined.Settings, "sidebar.settings")
 )
 
 /**
- * Compact Dark Obsidian Cyber-Glass Sidebar
+ * NUX Black Sidebar with right-side radius and flush left side, matching reference screenshot
  */
 @Composable
 fun NuxSidebar(
     activeTab: String,
     onTabSelected: (String) -> Unit,
+    onOpenAbout: () -> Unit = {},
     currentAccount: UserAccount? = null,
     launcherUser: AuthUser? = null,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
+    val sidebarShape = RoundedCornerShape(
+        topStart = 0.dp,
+        bottomStart = 0.dp,
+        topEnd = (24.dp).resp(),
+        bottomEnd = (24.dp).resp()
+    )
 
-    Row(
-        modifier = modifier.fillMaxHeight()
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(sidebarShape)
+            .background(Color(0xFF101216), sidebarShape)
+            .padding(top = (10.dp).resp(), bottom = (10.dp).resp(), start = (6.dp).resp(), end = (6.dp).resp()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // TOP BRAND LOGO (Official NUX Icon)
+        val logoShape = RoundedCornerShape((10.dp).resp())
+        Box(
+            modifier = Modifier
+                .size((36.dp).resp())
+                .clip(logoShape)
+                .background(Color(0xFF181A20))
+                .border(1.dp, Color(0x26FFFFFF), logoShape)
+                .clickable { onTabSelected("home") },
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.nux_icon),
+                contentDescription = "NUX Logo",
+                modifier = Modifier.size((24.dp).resp())
+            )
+        }
+
+        Spacer(modifier = Modifier.height((6.dp).resp()))
+
+        // CENTER: NAV ITEMS (Icon + Label)
+        val friendsList by NuxSocialManager.friends.collectAsState()
+        val totalSocialUnread = remember(friendsList) {
+            friendsList.sumOf { it.unreadCount } + friendsList.count { it.isPendingReceived }
+        }
         Column(
             modifier = Modifier
-                .width((52.dp).resp())
-                .fillMaxHeight()
-                .background(NuxColors.Background)
-                .padding(top = (6.dp).resp(), bottom = (8.dp).resp(), start = (3.dp).resp(), end = (3.dp).resp()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .weight(1f)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy((8.dp).resp()),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // TOP BRAND LOGO (Official NUX Icon)
-            val logoShape = RoundedCornerShape((8.dp).resp())
-            Box(
-                modifier = Modifier
-                    .size((32.dp).resp())
-                    .clip(logoShape)
-                    .background(NuxColors.SurfaceElevated)
-                    .border(1.dp, NuxColors.CardBorder, logoShape)
-                    .clickable { onTabSelected("home") },
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.nux_icon),
-                    contentDescription = "NUX Logo",
-                    modifier = Modifier.size((20.dp).resp())
-                )
-            }
+            NUX_NAV_ITEMS.forEach { item ->
+                val isSelected = activeTab == item.id
+                val pillShape = RoundedCornerShape((14.dp).resp())
 
-            Spacer(modifier = Modifier.height((5.dp).resp()))
-
-            // CENTER: 9 VECTOR ICON BUTTONS
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(scrollState),
-                verticalArrangement = Arrangement.spacedBy((4.dp).resp()),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                NUX_NAV_ITEMS.forEach { item ->
-                    val isSelected = activeTab == item.id
-                    val shape = RoundedCornerShape((9.dp).resp())
-
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape((10.dp).resp()))
+                        .clickable { onTabSelected(item.id) }
+                        .padding(horizontal = (2.dp).resp(), vertical = (2.dp).resp()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Box(
                         modifier = Modifier
-                            .size((34.dp).resp())
+                            .size(width = (44.dp).resp(), height = (26.dp).resp())
                             .background(
-                                color = if (isSelected) Color(0xFF10B981).copy(alpha = 0.15f) else Color.Transparent,
-                                shape = shape
+                                color = if (isSelected) NuxColors.ForestGreen else Color.Transparent,
+                                shape = pillShape
                             )
-                            .border(
-                                width = 1.dp,
-                                color = if (isSelected) Color(0xFF10B981).copy(alpha = 0.55f) else Color.Transparent,
-                                shape = shape
-                            )
-                            .clip(shape)
-                            .clickable { onTabSelected(item.id) },
+                            .clip(pillShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = item.icon,
-                            contentDescription = item.contentDescription,
-                            tint = if (isSelected) NuxColors.ForestGreen else Color(0xFF71717A),
+                            contentDescription = tr(item.labelKey),
+                            tint = if (isSelected) Color(0xFF09090B) else Color(0xFFA1A1AA),
                             modifier = Modifier.size((17.dp).resp())
                         )
 
-                        // Notification badge dot for friends tab
-                        if (item.id == "friends") {
-                            val friendsList by NuxSocialManager.friends.collectAsState()
-                            val hasUnread = friendsList.any { it.unreadCount > 0 || it.isPendingReceived }
-                            if (hasUnread) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding((2.5.dp).resp())
-                                        .size((5.5.dp).resp())
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFF43F5E))
-                                )
-                            }
+                        if (item.id == "friends" && totalSocialUnread > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(end = (5.dp).resp(), top = (3.dp).resp())
+                                    .size((7.dp).resp())
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFEF4444))
+                            )
                         }
                     }
-                }
-            }
 
-            Spacer(modifier = Modifier.height((5.dp).resp()))
+                    Spacer(modifier = Modifier.height((3.dp).resp()))
 
-            // BOTTOM: USER PROFILE AVATAR SHORTCUT
-            val userPhoto = launcherUser?.photoURL ?: currentAccount?.photoUrl
-            val userName = launcherUser?.username ?: currentAccount?.username
-            val shape = RoundedCornerShape((8.dp).resp())
-
-            Box(
-                modifier = Modifier
-                    .size((30.dp).resp())
-                    .clip(shape)
-                    .background(NuxColors.SurfaceElevated, shape)
-                    .border(1.dp, NuxColors.CardBorder, shape)
-                    .clickable { onTabSelected("settings") },
-                contentAlignment = Alignment.Center
-            ) {
-                if (!userName.isNullOrBlank()) {
-                    if (!userPhoto.isNullOrBlank()) {
-                        NuxNetworkImage(
-                            model = userPhoto,
-                            contentDescription = "Avatar",
-                            fallbackInitials = userName,
-                            modifier = Modifier.fillMaxSize(),
-                            shape = shape
-                        )
-                    } else {
-                        Text(
-                            text = userName.take(2).uppercase(),
-                            color = NuxColors.ForestGreen,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = (10.5.sp).resp()
-                        )
-                    }
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.Person,
-                        contentDescription = "Settings",
-                        tint = NuxColors.ForestGreen,
-                        modifier = Modifier.size((17.dp).resp())
+                    Text(
+                        text = tr(item.labelKey),
+                        color = if (isSelected) NuxColors.ForestGreen else Color(0xFFA1A1AA),
+                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.Medium,
+                        fontSize = (8.5.sp).resp(),
+                        maxLines = 1
                     )
                 }
-
-                // Online status indicator dot
-                Box(
-                    modifier = Modifier
-                        .size((6.dp).resp())
-                        .align(Alignment.BottomEnd)
-                        .offset(x = (-1).dp, y = (-1).dp)
-                        .background(
-                            if (launcherUser?.isActivated == true || currentAccount != null) NuxColors.ForestGreen else NuxColors.Amber,
-                            CircleShape
-                        )
-                        .border(1.dp, Color(0xFF09090B), CircleShape)
-                )
             }
         }
 
-        // Right hairline border divider
+        Spacer(modifier = Modifier.height((6.dp).resp()))
+
+        // BOTTOM: INFO (i) ICON
         Box(
             modifier = Modifier
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(Color(0x14FFFFFF))
-        )
+                .size((28.dp).resp())
+                .clip(CircleShape)
+                .background(Color(0xFF181A20))
+                .border(1.dp, Color(0x33FFFFFF), CircleShape)
+                .clickable { onOpenAbout() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = "About & License",
+                tint = Color(0xFFA1A1AA),
+                modifier = Modifier.size((15.dp).resp())
+            )
+        }
     }
 }

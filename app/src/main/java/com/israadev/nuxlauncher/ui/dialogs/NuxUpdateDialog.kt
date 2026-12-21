@@ -105,14 +105,14 @@ fun NuxUpdateDialog(
 
                             Column {
                                 Text(
-                                    text = if (updateInfo.isUpdateAvailable) "PEMBARUAN TERSEDIA" else "LAUNCHER TERBARU",
+                                    text = if (updateInfo.isUpdateAvailable) "UPDATE AVAILABLE" else "LAUNCHER UP TO DATE",
                                     color = if (updateInfo.isUpdateAvailable) NuxColors.ForestGreen else Color.White,
                                     fontWeight = FontWeight.Black,
                                     fontSize = 13.sp,
                                     letterSpacing = 0.5.sp
                                 )
                                 Text(
-                                    text = if (updateInfo.isUpdateAvailable) "Rilis fork baru tersedia di GitHub" else "Versi fork sudah paling baru",
+                                    text = if (updateInfo.isUpdateAvailable) "A new version is ready to download" else "Application is running the latest version",
                                     color = NuxColors.GrayNeutral,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Normal
@@ -157,7 +157,7 @@ fun NuxUpdateDialog(
                         ) {
                             Column {
                                 Text(
-                                    text = "VERSI GITHUB FORK",
+                                    text = "SERVER VERSION",
                                     color = NuxColors.GrayNeutral,
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -193,7 +193,7 @@ fun NuxUpdateDialog(
 
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "VERSI TERPASANG",
+                                    text = "INSTALLED VERSION",
                                     color = NuxColors.GrayNeutral,
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -210,7 +210,7 @@ fun NuxUpdateDialog(
 
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "UKURAN APK",
+                                    text = "APK SIZE",
                                     color = NuxColors.GrayNeutral,
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -231,7 +231,7 @@ fun NuxUpdateDialog(
 
                     // Changelog Section
                     Text(
-                        text = "CATATAN PEMBARUAN",
+                        text = "RELEASE NOTES",
                         color = NuxColors.GrayNeutral,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -259,30 +259,6 @@ fun NuxUpdateDialog(
                         )
                     }
 
-                    if (updateInfo.isUpdateAvailable && !updateInfo.forkReady) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color(0x22F59E0B), RoundedCornerShape(8.dp))
-                                .border(1.dp, Color(0x55F59E0B), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = if (updateInfo.forkVersion.isBlank()) {
-                                    "Jangan update dulu. Versi terbaru server NUX belum tersedia di fork GitHub Alfaa. Tunggu fork diperbarui agar tidak memasang APK yang belum disesuaikan."
-                                } else {
-                                    "Jangan update dulu. Server sudah " + updateInfo.version + ", tetapi fork GitHub baru " + updateInfo.forkVersion + ". Tunggu fork disinkronkan terlebih dahulu."
-                                },
-                                color = Color(0xFFFCD34D),
-                                fontSize = 9.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // Buttons
@@ -291,31 +267,32 @@ fun NuxUpdateDialog(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        NuxButton(
-                            onClick = onDismiss,
-                            backgroundColor = NuxColors.SurfaceInput,
-                            contentColor = Color.White,
-                            cornerRadius = 8.dp,
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Text(
-                                text = if (updateInfo.isUpdateAvailable) "NANTI" else "TUTUP",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                color = Color.White
-                            )
-                        }
+                        if (updateInfo.isUpdateAvailable) {
+                            NuxButton(
+                                onClick = onDismiss,
+                                backgroundColor = Color(0xFF1A1D27),
+                                borderColor = Color(0x33FFFFFF),
+                                contentColor = Color.White,
+                                cornerRadius = 8.dp,
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Text(
+                                    text = "LATER",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    color = Color.White
+                                )
+                            }
 
-                        Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
 
                         NuxButton(
                             onClick = {
-                                // The official server decides whether an update exists;
-                                // the actual install/update path is always the fork release page.
-                                UpdateManager.openDownloadUrl(context, UpdateManager.FORK_RELEASES_URL)
+                                UpdateManager.openDownloadUrl(context, updateInfo.downloadUrl)
                                 onDismiss()
                             },
-                            backgroundColor = if (updateInfo.isUpdateAvailable) NuxColors.ForestGreen else NuxColors.SurfaceInput,
+                            backgroundColor = NuxColors.ForestGreen,
                             contentColor = Color.White,
                             cornerRadius = 8.dp,
                             modifier = Modifier.height(32.dp)
@@ -328,7 +305,7 @@ fun NuxUpdateDialog(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "BUKA FORK GITHUB",
+                                text = if (updateInfo.isUpdateAvailable) "DOWNLOAD UPDATE" else "RE-DOWNLOAD APK",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
                                 color = Color.White

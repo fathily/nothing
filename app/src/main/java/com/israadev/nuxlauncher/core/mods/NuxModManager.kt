@@ -25,6 +25,12 @@ data class WorldInfo(
     val iconFile: File? = null
 )
 
+data class NuxInstalledModMeta(
+    val filename: String,
+    val projectId: String,
+    val versionId: String = ""
+)
+
 object NuxModManager {
 
     private val gson = Gson()
@@ -82,6 +88,30 @@ object NuxModManager {
         return dir
     }
 
+    private fun getMetadataFile(gameDir: File): File {
+        return File(gameDir, ".nux_installed_mods.json")
+    }
+
+    private fun loadInstalledModsMetadata(gameDir: File): MutableMap<String, NuxInstalledModMeta> {
+        val file = getMetadataFile(gameDir)
+        if (!file.exists()) return mutableMapOf()
+        return try {
+            val text = file.readText(Charsets.UTF_8)
+            val type = object : TypeToken<Map<String, NuxInstalledModMeta>>() {}.type
+            val map: Map<String, NuxInstalledModMeta>? = gson.fromJson(text, type)
+            map?.toMutableMap() ?: mutableMapOf()
+        } catch (_: Exception) {
+            mutableMapOf()
+        }
+    }
+
+    private fun saveInstalledModsMetadata(gameDir: File, map: Map<String, NuxInstalledModMeta>) {
+        try {
+            val file = getMetadataFile(gameDir)
+            file.writeText(gson.toJson(map), Charsets.UTF_8)
+        } catch (_: Exception) {}
+    }
+
     /**
      * Membaca semua item yang telah terpasang di dalam instance untuk jenis addon tertentu
      */
@@ -95,6 +125,7 @@ object NuxModManager {
         val gameDir = InstanceManager.getInstanceGameDir(context, instance)
         if (!targetDir.exists() || !targetDir.isDirectory) return@withContext emptyList()
 
+        val metaMap = loadInstalledModsMetadata(gameDir)
         val files = targetDir.listFiles() ?: return@withContext emptyList()
         val result = mutableListOf<InstalledModItem>()
 
@@ -178,9 +209,12 @@ object NuxModManager {
                 }
             }
 
+            val meta = metaMap[cleanFilename.lowercase()]
+            val finalId = meta?.projectId?.takeIf { it.isNotBlank() } ?: cleanFilename
+
             result.add(
                 InstalledModItem(
-                    id = cleanFilename,
+                    id = finalId,
                     filename = cleanFilename,
                     originalFilename = originalFilename,
                     name = title,
@@ -327,11 +361,18 @@ object NuxModManager {
 
                 true
             } else {
-                if (file.exists()) {
+                val deleted = if (file.exists()) {
                     if (file.isDirectory) file.deleteRecursively() else file.delete()
                 } else {
                     false
                 }
+                if (deleted) {
+                    val metaMap = loadInstalledModsMetadata(gameDir)
+                    metaMap.remove(item.originalFilename.lowercase())
+                    metaMap.remove(item.filename.lowercase())
+                    saveInstalledModsMetadata(gameDir, metaMap)
+                }
+                deleted
             }
         } catch (_: Exception) {
             false
@@ -363,17 +404,17 @@ object NuxModManager {
             when (itemType) {
                 "mods" -> {
                     if (!lowerName.endsWith(".jar")) {
-                        return@withContext Result.failure(IllegalArgumentException("File mod harus berformat .jar"))
+                        return@withContext Result.failure(IllegalArgumentException("Mod file must be in .jar format"))
                     }
                 }
                 "modpacks" -> {
                     if (!lowerName.endsWith(".mrpack") && !lowerName.endsWith(".zip")) {
-                        return@withContext Result.failure(IllegalArgumentException("File modpack harus berformat .mrpack atau .zip"))
+                        return@withContext Result.failure(IllegalArgumentException("Modpack file must be in .mrpack or .zip format"))
                     }
                 }
                 "shaderpacks", "resourcepacks", "datapacks" -> {
                     if (!lowerName.endsWith(".zip")) {
-                        return@withContext Result.failure(IllegalArgumentException("File $itemType harus berformat .zip"))
+                        return@withContext Result.failure(IllegalArgumentException("$itemType file must be in .zip format"))
                     }
                 }
             }
@@ -386,11 +427,11 @@ object NuxModManager {
                 FileOutputStream(destFile).use { output ->
                     input.copyTo(output)
                 }
-            } ?: return@withContext Result.failure(Exception("Gagal membaca file sumber"))
+            } ?: return@withContext Result.failure(Exception("Failed to read source file"))
 
             // Jika modpack (.mrpack atau .zip), baca daftar mod dan unduh semua file seperti versi Windows!
             if (itemType == "modpacks" && (lowerName.endsWith(".mrpack") || lowerName.endsWith(".zip"))) {
-                onProgress?.invoke("Membaca daftar modpack...", 0, 0)
+                onProgress?.invoke("Reading modpack manifest...", 0, 0)
                 processMrpackFile(instance, destFile, context) { statusText, cur, tot ->
                     onProgress?.invoke(statusText, cur, tot)
                 }
@@ -486,7 +527,7 @@ object NuxModManager {
 
             val response = httpClient.newCall(request).execute()
             if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("Gagal mengambil detail project: ${response.code}"))
+                return@withContext Result.failure(Exception("Failed to fetch project details: ${response.code}"))
             }
 
             val body = response.body?.string() ?: return@withContext Result.failure(Exception("Empty response"))
@@ -510,7 +551,7 @@ object NuxModManager {
 
             val response = httpClient.newCall(request).execute()
             if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("Gagal mengambil versi project: ${response.code}"))
+                return@withContext Result.failure(Exception("Failed to fetch project version: ${response.code}"))
             }
 
             val body = response.body?.string() ?: return@withContext Result.failure(Exception("Empty response"))
@@ -614,7 +655,7 @@ object NuxModManager {
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.e("NuxModManager", "Gagal inspect ZIP: ${e.message}", e)
+            android.util.Log.e("NuxModManager", "Failed to inspect ZIP: ${e.message}", e)
             return "unknown"
         }
     }
@@ -656,7 +697,7 @@ object NuxModManager {
 
                 // Download file jika belum ada
                 if (!installedFilenames.contains(filename.lowercase())) {
-                    onProgress("Mengunduh $filename...")
+                    onProgress("Downloading $filename...")
                     val targetDir = getTargetDir(context, instance, itemType, worldName)
                     val destFile = File(targetDir, filename)
 
@@ -664,8 +705,15 @@ object NuxModManager {
                     installedFilenames.add(filename.lowercase())
                     downloadedFiles.add(filename)
 
+                    try {
+                        val gameDir = InstanceManager.getInstanceGameDir(context, instance)
+                        val metaMap = loadInstalledModsMetadata(gameDir)
+                        metaMap[filename.lowercase()] = NuxInstalledModMeta(filename, targetVer.projectId, targetVer.id)
+                        saveInstalledModsMetadata(gameDir, metaMap)
+                    } catch (_: Exception) {}
+
                     if (itemType == "modpacks" && (filename.endsWith(".mrpack", ignoreCase = true) || filename.endsWith(".zip", ignoreCase = true))) {
-                        onProgress("Mengekstrak dan menyiapkan modpack...")
+                        onProgress("Extracting and preparing modpack...")
                         processMrpackFile(instance, destFile, context) { status, _, _ ->
                             onProgress(status)
                         }
@@ -778,7 +826,7 @@ object NuxModManager {
                     }
 
                     val totalFiles = filesToDownload.size
-                    onProgress("Membaca daftar modpack ($totalFiles mod ditemukan)...", 0, totalFiles)
+                    onProgress("Reading modpack list ($totalFiles mods found)...", 0, totalFiles)
                     var currentIdx = 0
                     for ((dlUrl, relPath) in filesToDownload) {
                         currentIdx++
@@ -786,14 +834,14 @@ object NuxModManager {
                         installedRelativeFiles.add(relPath)
                         if (!targetFile.exists()) {
                             targetFile.parentFile?.mkdirs()
-                            onProgress("Mengunduh mod ($currentIdx/$totalFiles): ${targetFile.name}...", currentIdx, totalFiles)
+                            onProgress("Downloading mod ($currentIdx/$totalFiles): ${targetFile.name}...", currentIdx, totalFiles)
                             try {
                                 downloadFile(dlUrl, targetFile)
                             } catch (e: Exception) {
-                                android.util.Log.e("NuxModManager", "Gagal unduh file modpack: $dlUrl", e)
+                                android.util.Log.e("NuxModManager", "Failed to download modpack file: $dlUrl", e)
                             }
                         } else {
-                            onProgress("Mod sudah ada ($currentIdx/$totalFiles): ${targetFile.name}", currentIdx, totalFiles)
+                            onProgress("Mod already exists ($currentIdx/$totalFiles): ${targetFile.name}", currentIdx, totalFiles)
                         }
                     }
 
@@ -870,7 +918,7 @@ object NuxModManager {
             saveModpackManifest(gameDir, manifest)
 
             val installedModCount = installedRelativeFiles.count { it.startsWith("mods/") || it.endsWith(".jar", ignoreCase = true) }
-            onProgress("Selesai! $installedModCount mod berhasil dipasang.", installedRelativeFiles.size, installedRelativeFiles.size)
+            onProgress("Done! $installedModCount mods installed successfully.", installedRelativeFiles.size, installedRelativeFiles.size)
         } catch (e: Exception) {
             android.util.Log.e("NuxModManager", "Error processing mrpack: ${e.message}", e)
             throw e
@@ -885,7 +933,7 @@ object NuxModManager {
 
         val response = httpClient.newCall(request).execute()
         if (!response.isSuccessful) {
-            throw Exception("Gagal mengunduh file: HTTP ${response.code}")
+            throw Exception("Failed to download file: HTTP ${response.code}")
         }
 
         response.body?.byteStream()?.use { input ->
@@ -907,7 +955,7 @@ object NuxModManager {
             val metaFile = getModpackMetadataFile(gameDir, manifest.archiveFilename)
             metaFile.writeText(gson.toJson(manifest))
         } catch (e: Exception) {
-            android.util.Log.e("NuxModManager", "Gagal menyimpan metadata modpack: ${e.message}", e)
+            android.util.Log.e("NuxModManager", "Failed to save modpack metadata: ${e.message}", e)
         }
     }
 
@@ -919,7 +967,7 @@ object NuxModManager {
                 return gson.fromJson(json, ModpackManifest::class.java)
             }
         } catch (e: Exception) {
-            android.util.Log.e("NuxModManager", "Gagal membaca metadata modpack: ${e.message}", e)
+            android.util.Log.e("NuxModManager", "Failed to read modpack metadata: ${e.message}", e)
         }
         return null
     }

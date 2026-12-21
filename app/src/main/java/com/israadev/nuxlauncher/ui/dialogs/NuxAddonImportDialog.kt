@@ -13,7 +13,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -39,13 +41,13 @@ import com.israadev.nuxlauncher.ui.theme.NuxColors
 import com.israadev.nuxlauncher.ui.theme.NuxSizes
 import kotlinx.coroutines.launch
 
-private data class AddonTypeOption(val id: String, val label: String, val icon: String)
+private data class AddonTypeOption(val id: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 private val ADDON_TYPES = listOf(
-    AddonTypeOption("mods", "Mod (.jar)", "🧩"),
-    AddonTypeOption("modpacks", "Modpack (.mrpack / .zip)", "📦"),
-    AddonTypeOption("resourcepacks", "Resource Pack (.zip)", "🎨"),
-    AddonTypeOption("shaderpacks", "Shaderpack (.zip)", "✨")
+    AddonTypeOption("mods", "Mod (.jar)", Icons.Outlined.Extension),
+    AddonTypeOption("modpacks", "Modpack (.mrpack / .zip)", Icons.Outlined.Archive),
+    AddonTypeOption("resourcepacks", "Resource Pack (.zip)", Icons.Outlined.Palette),
+    AddonTypeOption("shaderpacks", "Shaderpack (.zip)", Icons.Outlined.WbSunny)
 )
 
 @Composable
@@ -128,7 +130,12 @@ fun NuxAddonImportDialog(
                                     .border(1.dp, NuxColors.ForestGreen.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(text = "📥", fontSize = 16.sp)
+                                Icon(
+                                    imageVector = Icons.Outlined.Download,
+                                    contentDescription = null,
+                                    tint = NuxColors.MintGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
@@ -200,13 +207,18 @@ fun NuxAddonImportDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     val icon = when (selectedType) {
-                                        "mods" -> "🧩"
-                                        "modpacks" -> "📦"
-                                        "resourcepacks" -> "🎨"
-                                        "shaderpacks" -> "✨"
-                                        else -> "📄"
+                                        "mods" -> Icons.Outlined.Extension
+                                        "modpacks" -> Icons.Outlined.Archive
+                                        "resourcepacks" -> Icons.Outlined.Palette
+                                        "shaderpacks" -> Icons.Outlined.WbSunny
+                                        else -> Icons.Outlined.Description
                                     }
-                                    Text(text = icon, fontSize = 20.sp)
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = NuxColors.MintGreen,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
 
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -267,7 +279,12 @@ fun NuxAddonImportDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(text = option.icon, fontSize = 12.sp)
+                                        Icon(
+                                            imageVector = option.icon,
+                                            contentDescription = null,
+                                            tint = if (isSelected) NuxColors.MintGreen else Color(0xFFA1A1AA),
+                                            modifier = Modifier.size(13.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text(
                                             text = option.label,
@@ -302,7 +319,7 @@ fun NuxAddonImportDialog(
                                     .padding(10.dp)
                             ) {
                                 Text(
-                                    text = "⚠️ Belum ada instance Minecraft yang dibuat! Buat instance terlebih dahulu di Dashboard.",
+                                    text = "⚠️ No Minecraft instances found! Create an instance first in Dashboard.",
                                     color = Color(0xFFFECDD3),
                                     fontSize = 11.sp
                                 )
@@ -388,7 +405,7 @@ fun NuxAddonImportDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = if (importStatusText.isNotBlank()) importStatusText else "Memasang addon...",
+                                            text = if (importStatusText.isNotBlank()) importStatusText else "Installing addon...",
                                             color = NuxColors.MintGreen,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
@@ -441,7 +458,7 @@ fun NuxAddonImportDialog(
                                     .padding(10.dp)
                             ) {
                                 Text(
-                                    text = "Gagal: $err",
+                                    text = "Failed: $err",
                                     color = Color(0xFFFECDD3),
                                     fontSize = 11.sp
                                 )
@@ -468,7 +485,7 @@ fun NuxAddonImportDialog(
                                     .padding(horizontal = 16.dp, vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = "BATAL",
+                                    text = "CANCEL",
                                     color = Color(0xFFA1A1AA),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp
@@ -504,17 +521,17 @@ fun NuxAddonImportDialog(
                                     if (result.isSuccess) {
                                         Toast.makeText(
                                             context,
-                                            "✓ Berhasil memasang \"${pendingImport.fileName}\" ke ${target.name}!",
+                                            "✓ Successfully installed \"${pendingImport.fileName}\" to ${target.name}!",
                                             Toast.LENGTH_LONG
                                         ).show()
                                         NuxAddonImportManager.clearPendingImport()
                                         onDismiss()
                                     } else {
-                                        val err = result.exceptionOrNull()?.message ?: "Terjadi kesalahan yang tidak diketahui"
+                                        val err = result.exceptionOrNull()?.message ?: "An unknown error occurred"
                                         errorMessage = err
                                         Toast.makeText(
                                             context,
-                                            "Gagal memasang: $err",
+                                            "Installation failed: $err",
                                             Toast.LENGTH_LONG
                                         ).show()
                                     }
@@ -535,7 +552,7 @@ fun NuxAddonImportDialog(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "MEMASANG...",
+                                        text = "INSTALLING...",
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp
@@ -543,7 +560,7 @@ fun NuxAddonImportDialog(
                                 }
                             } else {
                                 Text(
-                                    text = "PASANG SEKARANG",
+                                    text = "INSTALL NOW",
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp

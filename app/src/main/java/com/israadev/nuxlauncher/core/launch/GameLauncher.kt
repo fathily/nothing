@@ -57,7 +57,7 @@ object GameLauncher {
             if (fabricProfile == null) {
                 android.widget.Toast.makeText(
                     context,
-                    "Profil Fabric (${instance.loaderVersion}) belum terpasang. Silakan tekan tombol UNDUH pada instance!",
+                    "Fabric profile (${instance.loaderVersion}) is not installed yet. Please press DOWNLOAD on the instance!",
                     android.widget.Toast.LENGTH_LONG
                 ).show()
                 return
@@ -68,23 +68,9 @@ object GameLauncher {
             }
         }
 
-        val runtimeName = com.israadev.nuxlauncher.core.runtime.JavaRuntimeManager.resolveRuntimeName(
-            instanceRuntime = instance.javaRuntime,
-            globalRuntime = com.israadev.nuxlauncher.core.settings.SettingsManager.settings.value.defaultJavaRuntime,
-            mcVersion = instance.mcVersion,
-            javaMajorVersion = mojangJavaMajor
-        )
-
-        // Final safety gate: never enter GameActivity with an incomplete/missing JRE.
-        if (!com.israadev.nuxlauncher.core.runtime.JavaRuntimeManager.isRuntimeInstalled(context, runtimeName)) {
-            android.widget.Toast.makeText(
-                context,
-                "Java Runtime belum siap: " + runtimeName + ". Kembali ke Dashboard untuk memperbaikinya.",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
-            return
+        val runtimeName = if (instance.javaRuntime != "auto") instance.javaRuntime else {
+            com.israadev.nuxlauncher.core.runtime.JavaRuntimeManager.getRecommendedRuntime(instance.mcVersion, mojangJavaMajor)
         }
-
         val runtimeHome = com.israadev.nuxlauncher.core.runtime.JavaRuntimeManager.getRuntimeHome(context, runtimeName)
 
         // Prepare Android-native LWJGL components
@@ -167,26 +153,64 @@ object GameLauncher {
         val accessToken = if (account.safeAccessToken.isNotBlank()) account.safeAccessToken else "0"
 
         val isElyBy = account.safeAccountType == "elyby"
+        val isOffline = account.safeAccountType == "offline"
 
         var authlibJar: File? = null
         var authlibUrl: String? = null
+        var playerUuid = account.uuid
 
         if (isElyBy) {
             authlibJar = LwjglManager.prepareAuthLibInjector(context)
             authlibUrl = account.authServerUrl ?: "https://authserver.ely.by/api/authlib-injector"
+
+            // Pastikan UUID adalah 32-karakter valid yang dikenali server Ely.by
+            if (playerUuid.length != 32 || playerUuid.toLongOrNull() != null) {
+                val realUuid = com.israadev.nuxlauncher.core.account.elyby.ElyByAuthService.fetchRealPlayerUuid(account.username)
+                if (realUuid.isNotBlank()) {
+                    playerUuid = realUuid
+                    val updated = account.copy(uuid = realUuid)
+                    com.israadev.nuxlauncher.core.account.AccountManager.updateAccount(context, updated)
+                }
+            }
+        } else if (isOffline) {
+            val skinFile = account.getSkinFile()
+            val capeFile = account.getCapeFile()
+            val hasCustomSkinOrCape = (skinFile != null && skinFile.exists()) || (capeFile != null && capeFile.exists())
+
+            if (hasCustomSkinOrCape) {
+                authlibJar = LwjglManager.prepareAuthLibInjector(context)
+                // Catatan: Server Yggdrasil lokal untuk skin & cape akan dijalankan langsung di GameActivity
+                // (:game process) agar tidak dibekukan (frozen) oleh Android runtime saat main process ke background.
+            }
         }
+
+        val installedMods = com.israadev.nuxlauncher.core.crash.CrashManager.getInstalledMods(gameDir.absolutePath)
+        val skinFile = if (isOffline) account.getSkinFile() else null
+        val capeFile = if (isOffline) account.getCapeFile() else null
 
         val intent = Intent(context, GameActivity::class.java).apply {
             putExtra(GameActivity.EXTRA_INSTANCE_NAME, instance.name)
             putExtra(GameActivity.EXTRA_MC_VERSION, instance.mcVersion)
+            putExtra(GameActivity.EXTRA_LOADER, instance.loader)
+            putExtra(GameActivity.EXTRA_LOADER_VERSION, instance.loaderVersion)
+            putStringArrayListExtra(GameActivity.EXTRA_INSTALLED_MODS, ArrayList(installedMods))
             putExtra(GameActivity.EXTRA_USERNAME, account.username)
-            putExtra(GameActivity.EXTRA_UUID, account.uuid)
+            putExtra(GameActivity.EXTRA_UUID, playerUuid)
             putExtra(GameActivity.EXTRA_ACCESS_TOKEN, accessToken)
             putExtra(GameActivity.EXTRA_USER_TYPE, userType)
-            if (authlibJar != null && authlibUrl != null) {
+            if (authlibJar != null) {
                 putExtra(GameActivity.EXTRA_AUTHLIB_INJECTOR_PATH, authlibJar.absolutePath)
-                putExtra(GameActivity.EXTRA_AUTHLIB_URL, authlibUrl)
+                if (authlibUrl != null) {
+                    putExtra(GameActivity.EXTRA_AUTHLIB_URL, authlibUrl)
+                }
             }
+            if (skinFile != null && skinFile.exists()) {
+                putExtra(GameActivity.EXTRA_SKIN_PATH, skinFile.absolutePath)
+            }
+            if (capeFile != null && capeFile.exists()) {
+                putExtra(GameActivity.EXTRA_CAPE_PATH, capeFile.absolutePath)
+            }
+            putExtra(GameActivity.EXTRA_SKIN_MODEL, account.safeSkinModel)
             putExtra(GameActivity.EXTRA_GAME_DIR, gameDir.absolutePath)
             putExtra(GameActivity.EXTRA_ASSETS_DIR, assetsDir.absolutePath)
             putExtra(GameActivity.EXTRA_ASSET_INDEX, assetIndexId)
@@ -196,6 +220,7 @@ object GameLauncher {
             putExtra(GameActivity.EXTRA_RUNTIME_HOME, runtimeHome.absolutePath)
             putExtra(GameActivity.EXTRA_LWJGL_NATIVES_DIR, lwjglNativesDir.absolutePath)
             putExtra(GameActivity.EXTRA_USE_WRAPPER, useWrapper)
+            putExtra(GameActivity.EXTRA_LAUNCHER_UID, com.israadev.nuxlauncher.core.account.AccountManager.launcherUser.value?.uid ?: "")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
