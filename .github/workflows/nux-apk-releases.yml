@@ -2,6 +2,16 @@ name: NUX Launcher 1.1.7 — ARM64 / ARM32 / Universal Release
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/nux-apk-releases.yml"
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "gradlew"
     tags:
       - "v1.1.7"
   workflow_dispatch:
