@@ -1,5 +1,7 @@
 package com.israadev.nuxlauncher.ui.dialogs
 
+import com.israadev.nuxlauncher.core.feature.NuxFeatureAccess
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -602,7 +604,7 @@ fun NuxAddInstanceDialog(
                                             .background(pillBg)
                                             .border(1.dp, pillBorder, RoundedCornerShape(6.dp))
                                             .clickable {
-                                                if (category != VersionCategory.RELEASE && launcherUser?.isActivated != true) {
+                                                if (category != VersionCategory.RELEASE && !NuxFeatureAccess.hasPremiumAccess()) {
                                                     premiumInitialPrompt = "Access to Snapshot and Experimental builds (Beta & Alpha) is exclusively available for NUX Premium members. Free users can play all stable Release versions."
                                                     showPremiumDialog = true
                                                 } else {
