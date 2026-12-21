@@ -101,67 +101,6 @@ fun AuthScreen(
     }
 
 
-    // Local guest entry: no remote auth server required.
-    if (true) {
-        val cleanName = username.trim()
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(NuxColors.Background)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("NUX LAUNCHER", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text("Masuk dengan nama player", color = NuxColors.MintGreen, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(22.dp))
-            AuthInputField(
-                value = username,
-                onValueChange = { username = it; errorMessage = "" },
-                label = "NAMA PLAYER",
-                placeholder = "Masukkan nama Minecraft",
-                leadingIcon = Icons.Default.Person
-            )
-            if (errorMessage.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(errorMessage, color = Color(0xFFFDA4AF), fontSize = 12.sp)
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-            NuxButton(
-                onClick = {
-                    val name = username.trim()
-                    if (!name.matches(Regex("[A-Za-z0-9_]{3,16}"))) {
-                        errorMessage = "Nama harus 3–16 karakter: huruf, angka, atau underscore."
-                        return@NuxButton
-                    }
-                    val guestUser = AuthUser(
-                        uid = java.util.UUID.randomUUID().toString(),
-                        username = name,
-                        email = "",
-                        isActivated = false,
-                        tier = "guest"
-                    )
-                    AccountManager.saveAuthUser(context, guestUser)
-                    AccountManager.addAccount(context, AccountManager.createGuestAccount(name))
-                    onAuthSuccess()
-                },
-                modifier = Modifier.fillMaxWidth(),
-                backgroundColor = NuxColors.ForestGreen,
-                contentColor = Color.White
-            ) {
-                Text("MASUK", fontWeight = FontWeight.Black, fontSize = 14.sp, color = Color.White)
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                "Mode offline • Profil disimpan di perangkat",
-                color = Color(0xFF9CA3AF),
-                fontSize = 11.sp
-            )
-        }
-        return
-    }
-
     // Two-Column Landscape Console Layout
     Row(
         modifier = modifier
@@ -336,7 +275,7 @@ fun AuthScreen(
                 verticalArrangement = Arrangement.spacedBy((7.dp).resp())
             ) {
                 // Top Segmented Switcher (Only in Login & Register)
-                if (mode == AuthMode.LOGIN || mode == AuthMode.REGISTER) {
+                if (false) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -470,68 +409,33 @@ fun AuthScreen(
                     // ==========================================
                     AuthMode.LOGIN -> {
                         AuthInputField(
-                            value = email,
-                            onValueChange = { email = it; errorMessage = "" },
-                            label = tr("auth.email_label"),
-                            placeholder = tr("auth.email_placeholder"),
-                            leadingIcon = Icons.Default.Email
+                            value = username,
+                            onValueChange = { username = it; errorMessage = "" },
+                            label = "NAMA PLAYER",
+                            placeholder = "Masukkan nama Minecraft",
+                            leadingIcon = Icons.Default.Person
                         )
-
-                        AuthInputField(
-                            value = password,
-                            onValueChange = { password = it; errorMessage = "" },
-                            label = tr("auth.password_label"),
-                            placeholder = tr("auth.password_placeholder"),
-                            leadingIcon = Icons.Default.Lock,
-                            isPassword = true,
-                            isPasswordVisible = isPasswordVisible,
-                            onPasswordToggle = { isPasswordVisible = !isPasswordVisible }
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            Text(
-                                text = tr("auth.forgot_password"),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = NuxColors.ForestGreen,
-                                modifier = Modifier.clickable {
-                                    errorMessage = ""
-                                    successMessage = ""
-                                    mode = AuthMode.FORGOT_PASSWORD_EMAIL
-                                }
-                            )
-                        }
 
                         NuxButton(
                             onClick = {
-                                if (email.isBlank() || password.isBlank()) {
-                                    errorMessage = "Email and password are required."
+                                val name = username.trim()
+                                if (!name.matches(Regex("[A-Za-z0-9_]{3,16}"))) {
+                                    errorMessage = "Nama harus 3–16 karakter: huruf, angka, atau underscore."
                                     return@NuxButton
                                 }
-                                isLoading = true
                                 errorMessage = ""
-                                coroutineScope.launch {
-                                    val res = AuthService.login(email, password)
-                                    isLoading = false
-                                    res.fold(
-                                        onSuccess = { loginResult ->
-                                            AccountManager.saveAuthUser(context, loginResult.user)
-                                            if (AccountManager.accounts.value.isEmpty()) {
-                                                AccountManager.addAccount(
-                                                    context,
-                                                    AccountManager.createGuestAccount(loginResult.user.username)
-                                                )
-                                            }
-                                            onAuthSuccess()
-                                        },
-                                        onFailure = { err ->
-                                            errorMessage = err.message ?: "Sign in failed. Please check your credentials."
-                                        }
-                                    )
+                                val guestUser = AuthUser(
+                                    uid = java.util.UUID.randomUUID().toString(),
+                                    username = name,
+                                    email = "",
+                                    isActivated = false,
+                                    tier = "guest"
+                                )
+                                AccountManager.saveAuthUser(context, guestUser)
+                                if (AccountManager.accounts.value.isEmpty()) {
+                                    AccountManager.addAccount(context, AccountManager.createGuestAccount(name))
                                 }
+                                onAuthSuccess()
                             },
                             modifier = Modifier.fillMaxWidth(),
                             backgroundColor = NuxColors.ForestGreen,
@@ -541,7 +445,7 @@ fun AuthScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.SportsEsports, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 Text(
-                                    text = if (isLoading) tr("common.loading") else tr("auth.btn_sign_in"),
+                                    text = tr("auth.btn_sign_in"),
                                     fontWeight = FontWeight.Black,
                                     fontSize = 13.sp,
                                     color = Color.White
