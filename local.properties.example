@@ -3,3 +3,11 @@ sdk.dir=C\:\\Users\\YourUsername\\AppData\\Local\\Android\\Sdk
 
 ## NUX Backend Server URL (Optional: Leave empty for standalone/offline build)
 # nux.server.url=https://your-custom-backend.com
+
+## OpenRouter / Gemini AI API Key (Optional: for AI Crash Diagnostics fallback)
+# nux.ai.api.key=sk-or-v1-your-key-here
+
+## Optional backend API key (do not commit real secrets)
+# nux.server.api.key=your-server-api-key
+# nux.ai.api.key2=your-secondary-ai-api-key
+# nux.ai.api.key3=your-tertiary-ai-api-key

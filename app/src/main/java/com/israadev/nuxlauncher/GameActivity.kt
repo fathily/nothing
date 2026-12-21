@@ -1,11 +1,17 @@
 package com.israadev.nuxlauncher
 
 import android.content.Context
+import android.util.Log
 import com.israadev.nuxlauncher.core.crash.CrashManager
+import com.israadev.nuxlauncher.core.renderer.MobileGluesConfigManager
 import com.israadev.nuxlauncher.core.renderer.NuxRendererRegistry
 import com.israadev.nuxlauncher.ui.activities.ErrorActivity
 import com.israadev.nuxlauncher.ui.components.GameLoadingOverlay
 import com.israadev.nuxlauncher.ui.dialogs.InGameSettingsDialog
+import com.israadev.nuxlauncher.ui.screens.CustomGuiEditorScreen
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -36,7 +42,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -53,7 +62,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.input.pointer.positionChange
@@ -79,6 +87,7 @@ import com.israadev.nuxlauncher.core.game.input.TouchCharInput
 import com.israadev.nuxlauncher.ui.components.NuxBadge
 import com.israadev.nuxlauncher.ui.components.NuxButton
 import com.israadev.nuxlauncher.ui.components.NuxCard
+import com.israadev.nuxlauncher.core.device.PhysicalMouseChecker
 import com.israadev.nuxlauncher.ui.control.MouseControlMode
 import com.israadev.nuxlauncher.ui.control.SwitchableMouseLayout
 import com.israadev.nuxlauncher.ui.theme.NuxColors
@@ -92,6 +101,14 @@ import com.movtery.zalithlauncher.bridge.ZLBridgeStates
 import com.movtery.zalithlauncher.bridge.ZLNativeInvoker
 import com.oracle.dalvik.VMLauncher
 import com.movtery.zalithlauncher.game.sdl.SdlBridge
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.israadev.nuxlauncher.core.recorder.ScreenRecordConfig
+import com.israadev.nuxlauncher.core.recorder.ScreenRecordManager
+import com.israadev.nuxlauncher.ui.dialogs.NuxPremiumDialog
 import org.libsdl.app.SDLActivity
 import org.libsdl.app.SDLSurface
 import org.lwjgl.glfw.CallbackBridge
@@ -118,7 +135,65 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         const val EXTRA_USER_TYPE = "extra_user_type"
         const val EXTRA_AUTHLIB_INJECTOR_PATH = "extra_authlib_injector_path"
         const val EXTRA_AUTHLIB_URL = "extra_authlib_url"
+        const val EXTRA_SKIN_PATH = "extra_skin_path"
+        const val EXTRA_CAPE_PATH = "extra_cape_path"
+        const val EXTRA_SKIN_MODEL = "extra_skin_model"
         const val EXTRA_USE_WRAPPER = "extra_use_wrapper"
+        const val EXTRA_LOADER = "extra_loader"
+        const val EXTRA_LOADER_VERSION = "extra_loader_version"
+        const val EXTRA_INSTALLED_MODS = "extra_installed_mods"
+        const val EXTRA_LAUNCHER_UID = "extra_launcher_uid"
+    }
+
+    private var pendingRecordConfig: ScreenRecordConfig = ScreenRecordConfig()
+    private val screenCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            ScreenRecordManager.startRecording(
+                context = this,
+                resultCode = result.resultCode,
+                resultData = result.data!!,
+                config = pendingRecordConfig
+            )
+            Toast.makeText(this, "Screen recording started!", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Screen recording permission was denied", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val audioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (!isGranted) {
+            pendingRecordConfig = pendingRecordConfig.copy(recordAudio = false)
+            Toast.makeText(this, "Audio permission denied. Recording without mic audio.", Toast.LENGTH_SHORT).show()
+        }
+        try {
+            val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            screenCaptureLauncher.launch(mpManager.createScreenCaptureIntent())
+        } catch (e: Exception) {
+            Toast.makeText(this, "Failed to launch screen recorder: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun requestStartScreenRecording(config: ScreenRecordConfig, onNeedPremiumDialog: () -> Unit = {}) {
+        pendingRecordConfig = config
+        if (config.recordAudio && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            try {
+                val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                screenCaptureLauncher.launch(mpManager.createScreenCaptureIntent())
+            } catch (e: Exception) {
+                Toast.makeText(this, "Failed to launch screen recorder: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun requestStopScreenRecording() {
+        ScreenRecordManager.stopRecording(this)
+        Toast.makeText(this, "Recording stopped and saved to Movies/NUX-Launcher!", Toast.LENGTH_SHORT).show()
     }
 
     private val liveLogs = mutableStateListOf<String>()
@@ -131,6 +206,9 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var sessionStartTime = System.currentTimeMillis()
 
     private fun handleGameExit(exitCode: Int, isSignal: Boolean, errorDetail: String? = null) {
+        if (ScreenRecordManager.recordState.value.isRecording) {
+            ScreenRecordManager.stopRecording(this)
+        }
         // Cek apakah game keluar bersih secara normal atas instruksi user (klik quit game / pause exit)
         val isNormalExit = isManualExit || (exitCode == 0 && !isSignal)
 
@@ -157,7 +235,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 isSignal = isSignal,
                 gameDirPath = gameDirPath,
                 liveLogs = liveLogs.toList(),
-                exceptionDetail = errorDetail
+                exceptionDetail = errorDetail,
+                loader = loader,
+                loaderVersion = loaderVersion,
+                installedMods = installedMods
             )
 
             // 2. Langsung luncurkan ErrorActivity mandiri (persis seperti Zalith Launcher)
@@ -192,12 +273,53 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         terminateGameProcess()
     }
 
+    private var launcherUid: String = ""
+    private var presenceHeartbeatJob: Job? = null
+    private val presenceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    private fun startInGamePresenceHeartbeat() {
+        if (launcherUid.isBlank()) return
+        presenceHeartbeatJob?.cancel()
+        presenceHeartbeatJob = presenceScope.launch {
+            while (isActive) {
+                try {
+                    val payload = org.json.JSONObject().apply {
+                        put("uid", launcherUid)
+                        put("status", "in_game")
+                        put("platform", "android")
+                        put("instanceName", instanceName)
+                    }
+                    com.israadev.nuxlauncher.core.auth.AuthService.postApiSync("/api/presence", payload.toString(), timeoutSec = 2)
+                } catch (_: Throwable) {}
+                delay(18_000L)
+            }
+        }
+    }
+
+    private fun notifyPresenceGameExit() {
+        try {
+            presenceHeartbeatJob?.cancel()
+            presenceHeartbeatJob = null
+            if (launcherUid.isNotBlank()) {
+                val payload = org.json.JSONObject().apply {
+                    put("uid", launcherUid)
+                    put("status", "online")
+                    put("platform", "android")
+                }
+                com.israadev.nuxlauncher.core.auth.AuthService.postApiSync("/api/presence", payload.toString(), timeoutSec = 2)
+            }
+            com.israadev.nuxlauncher.core.social.NuxSocialManager.notifyGameExitSync(launcherUid.ifBlank { null })
+        } catch (_: Throwable) {}
+    }
+
     private fun terminateGameProcess() {
         try {
             isManualExit = true
+            notifyPresenceGameExit()
             CrashManager.onGameSessionEnded(this)
             ZLBridge.releaseBridgeWindow()
             com.israadev.nuxlauncher.core.skin.OfflineSkinServerManager.stopServer()
+            com.israadev.nuxlauncher.core.account.offline.OfflineYggdrasilServer.activeInstance?.stop()
         } catch (_: Throwable) {}
         finish()
         android.os.Process.killProcess(android.os.Process.myPid())
@@ -207,9 +329,11 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onDestroy()
         try {
             isManualExit = true
+            notifyPresenceGameExit()
             CrashManager.onGameSessionEnded(this)
             ZLBridge.releaseBridgeWindow()
             com.israadev.nuxlauncher.core.skin.OfflineSkinServerManager.stopServer()
+            com.israadev.nuxlauncher.core.account.offline.OfflineYggdrasilServer.activeInstance?.stop()
         } catch (_: Throwable) {}
         android.os.Process.killProcess(android.os.Process.myPid())
     }
@@ -230,73 +354,95 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var userType = "mojang"
     private var authlibInjectorPath: String? = null
     private var authlibUrl: String? = null
+    private var skinPath: String? = null
+    private var capePath: String? = null
+    private var skinModel = "default"
     private var useWrapper = false
+    private var loader = "vanilla"
+    private var loaderVersion: String? = null
+    private var installedMods: List<String> = emptyList()
 
     private fun getScaledDisplayDimensions(): Pair<Int, Int> {
         val settings = SettingsManager.settings.value
-        val displayWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-        val displayHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
-
-        // The selected mode defines the base/output resolution.
-        // resolutionRatio is the internal Minecraft render scale and applies
-        // consistently to Native, 1920x1080, 4:3, MCSX and Custom.
-        val (baseWidth, baseHeight) = when (settings.gameResolutionMode.uppercase()) {
-            "1920X1080" -> 1920 to 1080
-            "4:3" -> {
-                // Fit a 4:3 base resolution to the device's current height.
-                val height = displayHeight
-                (height * 4 / 3).coerceAtLeast(320) to height.coerceAtLeast(240)
-            }
-            "MCSX" -> 1280 to 960
-            "CUSTOM" -> {
-                settings.customResolutionWidth.coerceIn(320, 3840) to
-                    settings.customResolutionHeight.coerceIn(240, 2160)
-            }
-            else -> {
-                // Native follows the physical device/window resolution.
-                displayWidth to displayHeight
-            }
-        }
-
-        val userRatio = (settings.resolutionRatio / 100f).coerceIn(0.5f, 1.25f)
-
-        // Auto optimization can still cap Native rendering on lower-end devices.
-        // Explicit resolution modes always respect the user's chosen scale.
-        val effectiveRatio = if (settings.gameResolutionMode.equals("NATIVE", ignoreCase = true)) {
-            val totalRamMb = SettingsManager.getTotalDeviceMemoryMb(this)
-            val lowEnd = totalRamMb <= 4096 || Runtime.getRuntime().availableProcessors() <= 4
-            val autoRatio = when {
-                !settings.autoOptimizeMinecraft -> 1.0f
-                // Reduce framebuffer workload when automatic optimization is enabled.
-                totalRamMb <= 4096 -> 0.75f
-                totalRamMb <= 6144 || lowEnd -> 0.82f
-                else -> 0.90f
-            }
-            if (settings.autoOptimizeMinecraft) minOf(userRatio, autoRatio) else userRatio
+        val ratio = (settings.resolutionRatio / 100f).coerceIn(0.35f, 1.5f)
+        val (rawW, rawH) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            Pair(bounds.width(), bounds.height())
         } else {
-            userRatio
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(dm)
+            Pair(dm.widthPixels, dm.heightPixels)
         }
-
-        return (
-            baseWidth * effectiveRatio
-        ).roundToInt().coerceAtLeast(320) to (
-            baseHeight * effectiveRatio
-        ).roundToInt().coerceAtLeast(240)
+        // GameActivity adalah sensorLandscape, pastikan lebar horizontal selalu lebih besar dari tinggi vertikal
+        val screenW = maxOf(rawW, rawH)
+        val screenH = minOf(rawW, rawH)
+        val width = (screenW * ratio).roundToInt()
+        val height = (screenH * ratio).roundToInt()
+        return Pair(width, height)
     }
+
+    private fun applyDynamicResolution(newRatio: Int) {
+        val current = SettingsManager.settings.value
+        val updated = current.copy(resolutionRatio = newRatio)
+        SettingsManager.updateSettings(this, updated)
+
+        val (targetW, targetH) = getScaledDisplayDimensions()
+        surfaceHolderRef?.setFixedSize(targetW, targetH)
+        CallbackBridge.sendUpdateWindowSize(targetW, targetH)
+        LoggerBridge.append("▷ [In-Game Resolution] Dynamically updated to $newRatio% (${targetW}x${targetH})")
+    }
+
+    private fun applyImmersiveFullscreen() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val params = window.attributes
+                params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.attributes = params
+            }
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+
+            val decor = window.peekDecorView() ?: try { window.decorView } catch (_: Throwable) { null }
+            if (decor != null) {
+                val insetsController = WindowCompat.getInsetsController(window, decor)
+                insetsController.hide(
+                    WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout()
+                )
+                insetsController.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+
+                @Suppress("DEPRECATION")
+                decor.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_FULLSCREEN
+                )
+            }
+        } catch (_: Throwable) {}
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveFullscreen()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PhysicalMouseChecker.initChecker(this)
         SettingsManager.init(this)
+        com.israadev.nuxlauncher.core.lang.NuxLanguageManager.init(this)
         ControlLayoutManager.init(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && SettingsManager.settings.value.sustainedPerformanceMode) {
             window.setSustainedPerformanceMode(true)
         }
         CallbackBridge.sContext = this
-
-        // Ask Android for the lowest available display post-processing path.
-        // Unsupported displays simply ignore this hint.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            window.setPreferMinimalPostProcessing(true)
-        }
+        ZLNativeInvoker.appContext = this
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -307,15 +453,7 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
             window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
             window.attributes = params
         }
-
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            or View.SYSTEM_UI_FLAG_FULLSCREEN
-        )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         instanceName = intent.getStringExtra(EXTRA_INSTANCE_NAME) ?: "Minecraft"
         mcVersion = intent.getStringExtra(EXTRA_MC_VERSION) ?: "Unknown"
@@ -333,7 +471,15 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         userType = intent.getStringExtra(EXTRA_USER_TYPE) ?: "mojang"
         authlibInjectorPath = intent.getStringExtra(EXTRA_AUTHLIB_INJECTOR_PATH)
         authlibUrl = intent.getStringExtra(EXTRA_AUTHLIB_URL)
+        skinPath = intent.getStringExtra(EXTRA_SKIN_PATH)
+        capePath = intent.getStringExtra(EXTRA_CAPE_PATH)
+        skinModel = intent.getStringExtra(EXTRA_SKIN_MODEL) ?: "default"
         useWrapper = intent.getBooleanExtra(EXTRA_USE_WRAPPER, false)
+        loader = intent.getStringExtra(EXTRA_LOADER) ?: "vanilla"
+        loaderVersion = intent.getStringExtra(EXTRA_LOADER_VERSION)
+        installedMods = intent.getStringArrayListExtra(EXTRA_INSTALLED_MODS) ?: CrashManager.getInstalledMods(gameDirPath)
+        launcherUid = intent.getStringExtra(EXTRA_LAUNCHER_UID) ?: ""
+        startInGamePresenceHeartbeat()
 
         // Setup real-time native LoggerBridge
         setupLogger()
@@ -375,20 +521,24 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                         surfaceHolder.addCallback(this@GameActivity)
                     },
                     onResolutionChange = { newRatio ->
-                        val current = SettingsManager.settings.value
-                        SettingsManager.updateSettings(this@GameActivity, current.copy(resolutionRatio = newRatio))
-                        val (targetWidth, targetHeight) = getScaledDisplayDimensions()
-                        surfaceHolderRef?.setFixedSize(targetWidth, targetHeight)
+                        applyDynamicResolution(newRatio)
                     },
                     onExit = {
                         isManualExit = true
                         terminateGameProcess()
+                    },
+                    onRequestStartRecord = { config ->
+                        requestStartScreenRecording(config)
+                    },
+                    onRequestStopRecord = {
+                        requestStopScreenRecording()
                     }
                 )
             }
         }
 
         setContentView(composeView)
+        applyImmersiveFullscreen()
     }
 
     private fun setupLogger() {
@@ -443,8 +593,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        CallbackBridge.sendUpdateWindowSize(width, height)
-        LoggerBridge.append("▷ [SurfaceChanged] Game framebuffer: ${width}x${height} (Mode: ${SettingsManager.settings.value.gameResolutionMode})")
+        val landscapeW = maxOf(width, height)
+        val landscapeH = minOf(width, height)
+        CallbackBridge.sendUpdateWindowSize(landscapeW, landscapeH)
+        LoggerBridge.append("▷ [SurfaceChanged] Native surface buffer: ${landscapeW}x${landscapeH} (Scale: ${SettingsManager.settings.value.resolutionRatio}%)")
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -506,189 +658,6 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
         return super.dispatchTouchEvent(event)
     }
 
-    private fun findInstalledNativePluginDirs(): List<File> {
-        val result = mutableListOf<File>()
-        try {
-            val pm = packageManager
-            val apps = pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA)
-            for (info in apps) {
-                if (info.packageName == packageName) continue
-                val meta = info.metaData ?: continue
-                if (meta.getBoolean("FCLNativePlugin", false)) {
-                    val dir = File(info.nativeLibraryDir)
-                    if (dir.isDirectory) result.add(dir)
-                }
-            }
-        } catch (e: Throwable) {
-            LoggerBridge.append("▷ [Native Plugins] Scan failed: ${e.message}")
-        }
-        return result.distinctBy { it.absolutePath }
-    }
-
-    private fun findVoxyMod(gameDir: File): File? {
-        val modsDir = File(gameDir, "mods")
-        return modsDir.listFiles()
-            ?.firstOrNull {
-                it.isFile &&
-                    it.extension.equals("jar", ignoreCase = true) &&
-                    it.name.contains("voxy", ignoreCase = true) &&
-                    !it.name.contains("android-compat", ignoreCase = true)
-            }
-    }
-
-    private fun findVoxyCompatMod(gameDir: File): File? {
-        val modsDir = File(gameDir, "mods")
-        return modsDir.listFiles()
-            ?.firstOrNull {
-                it.isFile &&
-                    it.extension.equals("jar", ignoreCase = true) &&
-                    it.name.contains("voxy-android-compat", ignoreCase = true)
-            }
-    }
-
-    /** Temporary Android compatibility patch for Voxy desktop glibc lookup. */
-    private fun patchVoxyAndroidCompatibility(gameDir: File): File? {
-        val modsDir = File(gameDir, "mods")
-        val voxyJar = modsDir.listFiles()?.firstOrNull {
-            it.isFile && it.extension.equals("jar", true) &&
-                it.name.contains("voxy", true) &&
-                !it.name.contains("android-compat", true) &&
-                !it.name.contains("poxy", true)
-        } ?: return null
-
-        val backup = File(voxyJar.parentFile, "." + voxyJar.name + ".nux-android-backup")
-        try {
-            if (backup.exists()) {
-                voxyJar.delete()
-                backup.copyTo(voxyJar, overwrite = true)
-                backup.delete()
-            }
-
-            val temp = File(voxyJar.parentFile, "." + voxyJar.name + ".nux-patched.tmp")
-            var patchedEntries = 0
-
-            java.util.zip.ZipInputStream(
-                java.io.BufferedInputStream(voxyJar.inputStream())
-            ).use { zin ->
-                java.util.zip.ZipOutputStream(
-                    java.io.BufferedOutputStream(temp.outputStream())
-                ).use { zout ->
-                    while (true) {
-                        val entry = zin.nextEntry ?: break
-                        val data = zin.readBytes()
-
-                        val outData = if (entry.name.endsWith(".class", true)) {
-                            patchVoxyLibcConstant(data).also {
-                                if (!it.contentEquals(data)) patchedEntries++
-                            }
-                        } else {
-                            data
-                        }
-
-                        val outEntry = java.util.zip.ZipEntry(entry.name).apply {
-                            time = entry.time
-                            comment = entry.comment
-                            extra = entry.extra
-                        }
-                        zout.putNextEntry(outEntry)
-                        zout.write(outData)
-                        zout.closeEntry()
-                        zin.closeEntry()
-                    }
-                }
-            }
-
-            if (patchedEntries == 0) {
-                temp.delete()
-                LoggerBridge.append("▷ [Voxy] No libc.so.6 constant found in ${voxyJar.name}; compatibility patch skipped")
-                return null
-            }
-
-            voxyJar.copyTo(backup, overwrite = true)
-            if (!temp.renameTo(voxyJar)) {
-                temp.copyTo(voxyJar, overwrite = true)
-                temp.delete()
-            }
-
-            LoggerBridge.append("▷ [Voxy] Android libc compatibility patch applied to $patchedEntries class file(s)")
-            return backup
-        } catch (e: Throwable) {
-            runCatching {
-                File(voxyJar.parentFile, "." + voxyJar.name + ".nux-patched.tmp").delete()
-            }
-            LoggerBridge.append("▷ [Voxy] Compatibility patch failed: " + e.message)
-            return null
-        }
-    }
-
-    /**
-     * Rewrites the Java class-file UTF-8 constant "libc.so.6" to "libc.so".
-     * Android uses bionic libc and does not provide the desktop glibc SONAME libc.so.6.
-     */
-    private fun patchVoxyLibcConstant(classBytes: ByteArray): ByteArray {
-        val needle = "libc.so.6".toByteArray(Charsets.UTF_8)
-        val replacement = "libc.so".toByteArray(Charsets.UTF_8)
-
-        if (classBytes.size < needle.size + 2) return classBytes
-
-        val out = java.io.ByteArrayOutputStream(classBytes.size)
-        var changed = false
-        var i = 0
-
-        while (i < classBytes.size) {
-            var match = false
-
-            if (i >= 2 && i + needle.size <= classBytes.size) {
-                val utfLength =
-                    ((classBytes[i - 2].toInt() and 0xFF) shl 8) or
-                    (classBytes[i - 1].toInt() and 0xFF)
-
-                if (utfLength == needle.size) {
-                    match = true
-                    for (j in needle.indices) {
-                        if (classBytes[i + j] != needle[j]) {
-                            match = false
-                            break
-                        }
-                    }
-                }
-            }
-
-            if (match) {
-                out.write((replacement.size ushr 8) and 0xFF)
-                out.write(replacement.size and 0xFF)
-                out.write(replacement)
-                i += needle.size
-                changed = true
-            } else {
-                out.write(classBytes[i].toInt())
-                i++
-            }
-        }
-
-        return if (changed) out.toByteArray() else classBytes
-    }
-
-    private fun restoreVoxyAndroidCompatibility(gameDir: File, backup: File?) {
-        if (backup == null || !backup.exists()) return
-        val voxyJar = File(File(gameDir, "mods"), backup.name.removePrefix(".").removeSuffix(".nux-android-backup"))
-        runCatching {
-            voxyJar.delete(); backup.renameTo(voxyJar); if (backup.exists()) backup.delete()
-            LoggerBridge.append("▷ [Voxy] Original Voxy jar restored after JVM exit")
-        }.onFailure { LoggerBridge.append("▷ [Voxy] WARNING: could not restore original Voxy jar: " + it.message) }
-    }
-
-    private fun ensureRuntimeExecutablePermissions(runtimeHome: File) {
-        runCatching {
-            File(runtimeHome, "bin/java").setExecutable(true, false)
-            runtimeHome.walkTopDown()
-                .filter { it.isFile && (it.name.endsWith(".so") || it.name == "java") }
-                .forEach { it.setExecutable(true, false) }
-        }.onFailure {
-            LoggerBridge.append("▷ [Runtime] Executable permission setup warning: ${it.message}")
-        }
-    }
-
     private fun startGameJVM() {
         thread(name = "NUX-JVM-Thread") {
             try {
@@ -696,7 +665,6 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val runtimeHome = File(runtimeHomePath)
                 val gameDir = File(gameDirPath)
                 val assetsDir = File(assetsDirPath)
-                val voxyBackup = patchVoxyAndroidCompatibility(gameDir)
 
                 liveLogs.add("[NUX Launcher] Menyiapkan environment JVM...")
 
@@ -711,59 +679,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                     set("options.narrator", "0")
                     set("narrator", "0")
 
-                    // Apply a real game-performance preset. The old implementation only
-                    // filled missing keys, so existing options could silently keep expensive
-                    // graphics settings. Auto Optimize now actively applies the preset.
+                    // Ensure default low-end mobile performance options if enabled in settings
                     if (activeSettings.autoOptimizeMinecraft) {
-                        val totalRamMb = com.israadev.nuxlauncher.core.settings.SettingsManager.getTotalDeviceMemoryMb(this@GameActivity)
-                        val cores = Runtime.getRuntime().availableProcessors()
-                        val lowEnd = totalRamMb <= 4096 || cores <= 4
-                        val ultraLow = totalRamMb <= 3072 || cores <= 2
-
-                        // Conservative defaults for devices with limited RAM/CPU.
-                        // Lower chunk counts reduce CPU work and chunk memory pressure.
-                        val renderDistance = when {
-                            ultraLow -> 3
-                            lowEnd -> 4
-                            totalRamMb <= 6144 -> 6
-                            else -> 8
-                        }
-                        val simulationDistance = when {
-                            ultraLow -> 2
-                            lowEnd -> 3
-                            else -> 5
-                        }
-
-                        val refreshRate = runCatching {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                display?.refreshRate ?: 60f
-                            } else {
-                                @Suppress("DEPRECATION")
-                                windowManager.defaultDisplay.refreshRate
-                            }
-                        }.getOrDefault(60f)
-                        val targetFps = when {
-                            ultraLow -> 30
-                            lowEnd -> 45
-                            refreshRate >= 90f -> 90
-                            else -> 60
-                        }
-
-                        set("renderDistance", renderDistance.toString())
-                        set("simulationDistance", simulationDistance.toString())
-                        set("graphics", "0")
-                        set("fancyGraphics", "false")
-                        set("clouds", "false")
-                        set("renderClouds", "false")
-                        set("entityShadows", "false")
-                        set("particles", if (ultraLow) "0" else if (lowEnd) "1" else "2")
-                        set("ao", "0")
-                        set("mipmapLevels", "0")
-                        set("anisotropicFiltering", "1")
-                        set("maxFps", targetFps.toString())
-                        set("enableVsync", "false")
-                        set("biomeBlendRadius", "0")
-                        set("useVbo", "true")
+                        if (!containsKey("clouds")) set("clouds", "false")
+                        if (!containsKey("renderClouds")) set("renderClouds", "false")
+                        if (!containsKey("entityShadows")) set("entityShadows", "false")
+                        if (!containsKey("renderDistance")) set("renderDistance", "2")
+                        if (!containsKey("simulationDistance")) set("simulationDistance", "5")
                     }
 
                     set("overrideWidth", "$targetWidth")
@@ -772,88 +694,141 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
                 LoggerBridge.append("▷ [MCOptions] Minecraft options verified (res=${targetWidth}x${targetHeight}, autoOptimize=${activeSettings.autoOptimizeMinecraft})")
 
-                // Combined Library Path
-                var ldLibraryPath = if (lwjglNativesDirPath.isNotBlank()) "$lwjglNativesDirPath:$nativeLibDir" else nativeLibDir
-
-                // Voxy Android support: expose installed FCL native-plugin libraries
-                // (for example RocksDB/Turnip plugin packages) to the Minecraft JVM.
-                val nativePluginDirs = findInstalledNativePluginDirs()
-                if (nativePluginDirs.isNotEmpty()) {
-                    ldLibraryPath = (nativePluginDirs.map { it.absolutePath } + ldLibraryPath.split(File.pathSeparator))
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .joinToString(File.pathSeparator)
-                    LoggerBridge.append("▷ [Native Plugins] Added ${nativePluginDirs.size} external native plugin path(s)")
+                // Verify & Ensure OpenJDK Runtime is fully installed
+                if (!com.israadev.nuxlauncher.core.runtime.JavaRuntimeManager.isRuntimeInstalled(this@GameActivity, runtimeName)) {
+                    liveLogs.add("[NUX Runtime] Mempersiapkan OpenJDK ($runtimeName)...")
+                    LoggerBridge.append("▷ [NUX Runtime] Runtime $runtimeName missing or incomplete, extracting from assets...")
+                    val extRes = kotlinx.coroutines.runBlocking {
+                        com.israadev.nuxlauncher.core.runtime.JavaRuntimeManager.extractRuntime(this@GameActivity, runtimeName) { msg ->
+                            liveLogs.add("[NUX Runtime] $msg")
+                            LoggerBridge.append("▷ [NUX Runtime] $msg")
+                        }
+                    }
+                    if (extRes.isFailure) {
+                        val errMsg = extRes.exceptionOrNull()?.message ?: "Extraction failed"
+                        liveLogs.add("[ERROR] Failed to extract OpenJDK $runtimeName: $errMsg")
+                        LoggerBridge.append("[ERROR] Failed to extract OpenJDK: $errMsg")
+                        throw Exception("Failed to prepare OpenJDK ($runtimeName): $errMsg")
+                    }
+                    liveLogs.add("[NUX Runtime] OpenJDK ($runtimeName) is ready for use!")
                 }
 
-                // Setup Environment Variables
-                // Scan external renderer plugins in this process (:game)
+                // Combined Library Path (Include Java runtime libraries for pojavexec dlopen)
+                val javaLibDir = File(runtimeHome, "lib")
+                val javaServerDir = File(runtimeHome, "lib/server")
+                val javaJliDir = File(runtimeHome, "lib/jli")
+
+                val javaLibPaths = listOf(javaLibDir, javaServerDir, javaJliDir)
+                    .filter { it.exists() }
+                    .map { it.absolutePath }
+
+                // Ensure native libraries have executable permissions
+                try {
+                    javaLibDir.walkTopDown().filter { it.extension == "so" }.forEach {
+                        it.setReadable(true, false)
+                        it.setExecutable(true, false)
+                    }
+                    File(runtimeHome, "bin").walkTopDown().forEach {
+                        it.setReadable(true, false)
+                        it.setExecutable(true, false)
+                    }
+                } catch (_: Throwable) {}
+
+                // Resolve Selected Graphics Renderer
                 try {
                     com.israadev.nuxlauncher.core.renderer.NuxRendererPluginManager.scanPlugins(this)
                 } catch (e: Throwable) {
                     LoggerBridge.append("▷ [Renderer] Plugin scan error: ${e.message}")
                 }
 
-                // Resolve Selected Graphics Renderer.
-                // If Voxy is installed in this instance, force the desktop-GL Zink path
-                // so an installed Kopper Zink plugin can be selected automatically.
-                val voxyMod = findVoxyMod(gameDir)
-                val voxyCompatMod = findVoxyCompatMod(gameDir)
-                val rendererSelection = if (voxyMod != null) "zink" else activeSettings.selectedRenderer
-
-                if (voxyMod != null) {
-                    LoggerBridge.append("▷ [Voxy] Detected ${voxyMod.name}; forcing Zink/Kopper renderer path")
-                    if (voxyCompatMod == null) {
-                        LoggerBridge.append("▷ [Voxy] WARNING: voxy-android-compat is not installed; PC Voxy may still fail on Android")
-                    }
-                }
-
-                var targetRenderer = NuxRendererRegistry.resolveRenderer(
-                    selectedId = rendererSelection,
+                val targetRenderer = NuxRendererRegistry.resolveRenderer(
+                    selectedId = activeSettings.selectedRenderer,
                     mcVersion = mcVersion,
                     nativeLibDir = File(nativeLibDir),
                     context = this
                 )
-
-                if (voxyMod != null && !targetRenderer.displayName.contains("zink", ignoreCase = true)) {
-                    LoggerBridge.append("▷ [Voxy] No usable Kopper Zink backend was found; keeping ${targetRenderer.displayName}")
-                }
-
-                if (targetRenderer.isPlugin && !targetRenderer.pluginNativePath.isNullOrBlank()) {
-                    ldLibraryPath = "${targetRenderer.pluginNativePath}:$ldLibraryPath"
-                }
                 val rendererId = targetRenderer.rendererId
                 val rendererSoName = targetRenderer.libraryName
 
                 LoggerBridge.append("▷ [Renderer] Active Backend: ${targetRenderer.displayName} ($rendererId)")
                 LoggerBridge.append("▷ [Renderer] Library: $rendererSoName, Selection: ${activeSettings.selectedRenderer}, IsPlugin: ${targetRenderer.isPlugin}")
 
-                ZLBridge.setLdLibraryPath(ldLibraryPath)
+                val runtimeHomeStr = runtimeHome.absolutePath
+                val libDirName = if (Build.SUPPORTED_ABIS.any { it.contains("64") }) "lib64" else "lib"
+
+                // 1. Runtime linker library path (Dipakai oleh ZLBridge.setLdLibraryPath untuk memperbarui Android Bionic Linker)
+                val runtimeLdPaths = mutableListOf<String>()
+                if (targetRenderer.isPlugin && !targetRenderer.pluginNativePath.isNullOrBlank()) {
+                    runtimeLdPaths.add(targetRenderer.pluginNativePath!!)
+                }
+                // Deteksi subdirektori arsitektur Java 8 (misal lib/aarch64/)
+                val archSubDir = listOf("aarch64", "aarch32", "arm", "i386", "amd64", "x86_64")
+                    .map { File("$runtimeHomeStr/lib", it) }
+                    .firstOrNull { it.exists() && it.isDirectory }
+
+                if (archSubDir != null) {
+                    runtimeLdPaths.add("${archSubDir.absolutePath}/jli")
+                    runtimeLdPaths.add("${archSubDir.absolutePath}/server")
+                    runtimeLdPaths.add("${archSubDir.absolutePath}/client")
+                    runtimeLdPaths.add(archSubDir.absolutePath)
+                }
+
+                runtimeLdPaths.add("$runtimeHomeStr/lib/jli")
+                if (File("$runtimeHomeStr/jre").exists()) {
+                    runtimeLdPaths.add("$runtimeHomeStr/jre/lib/server")
+                    runtimeLdPaths.add("$runtimeHomeStr/jre/lib")
+                } else {
+                    runtimeLdPaths.add("$runtimeHomeStr/lib/server")
+                    runtimeLdPaths.add("$runtimeHomeStr/lib")
+                }
+                if (lwjglNativesDirPath.isNotBlank()) runtimeLdPaths.add(lwjglNativesDirPath)
+                runtimeLdPaths.add(nativeLibDir)
+                runtimeLdPaths.add("/system/$libDirName")
+                runtimeLdPaths.add("/vendor/$libDirName")
+                runtimeLdPaths.add("/vendor/$libDirName/hw")
+                runtimeLdPaths.add("/system_ext/$libDirName")
+
+                val runtimeLdLibraryPath = runtimeLdPaths.distinct().joinToString(":")
+                ZLBridge.setLdLibraryPath(runtimeLdLibraryPath)
+
+                // 2. Game LD_LIBRARY_PATH (Identik dengan ZalithLauncher2 getLibraryPath() - JANGAN SAMPAI ADA FOLDER JRE lib/server / lib/jli!)
+                // Jika LD_LIBRARY_PATH mengandung 'lib/server' atau 'lib/client', OpenJDK libjli.so akan mengira perlu re-exec
+                // dan memanggil execve(bin/java) yang otomatis ditolak Android kernel (Permission denied)!
+                val gameLdPaths = mutableListOf<String>()
+                if (lwjglNativesDirPath.isNotBlank()) gameLdPaths.add(lwjglNativesDirPath)
+                gameLdPaths.add("/system/$libDirName")
+                gameLdPaths.add("/vendor/$libDirName")
+                gameLdPaths.add("/vendor/$libDirName/hw")
+                gameLdPaths.add("/system_ext/$libDirName")
+                if (targetRenderer.isPlugin && !targetRenderer.pluginNativePath.isNullOrBlank()) {
+                    gameLdPaths.add(targetRenderer.pluginNativePath!!)
+                }
+                gameLdPaths.add(nativeLibDir)
+                val gameLdLibraryPath = gameLdPaths.distinct().joinToString(":")
+
                 val glLibPath = if (targetRenderer.isPlugin && !targetRenderer.pluginNativePath.isNullOrBlank()) {
                     if (rendererSoName.startsWith("/")) rendererSoName else "${targetRenderer.pluginNativePath}/$rendererSoName"
                 } else {
                     "$nativeLibDir/$rendererSoName"
                 }
 
-                val actualPojavRenderer = when {
-                    rendererId.startsWith("opengles") -> rendererId
-                    rendererId.startsWith("vulkan") -> rendererId
-                    rendererId.startsWith("gallium") -> rendererId
-                    rendererId == "custom_gallium" -> rendererId
-                    else -> "opengles3"
-                }
-                Os.setenv("POJAV_NATIVEDIR", nativeLibDir, true)
-                Os.setenv("POJAV_RENDERER", actualPojavRenderer, true)
-                Os.setenv("POJAV_SDL_REUSE_WINDOW", "1", true)
-                Os.setenv("SDL_OPENGL_LIBRARY", glLibPath, true)
+                val isPlugin = targetRenderer.isPlugin
+                val isMobileGlues = targetRenderer.id == "mobileglues" || 
+                        targetRenderer.rendererId.contains("mobileglue", ignoreCase = true) ||
+                        (targetRenderer.pluginPackageName?.contains("mobileglue", ignoreCase = true) == true)
 
-                // Keep shader/extension compatibility enabled for modern Android renderers.
-                // Legacy GL4ES 2.x remains unchanged.
-                val isPureLegacyGl4es = targetRenderer.id == "gl4es" || targetRenderer.rendererId == "opengles2"
-                if (!isPureLegacyGl4es) {
-                    Os.setenv("allow_higher_compat_version", "true", true)
-                    Os.setenv("allow_glsl_extension_directive_midshader", "true", true)
-                    Os.setenv("force_glsl_extensions_warn", "true", true)
+                // POJAV_RENDERER: Persis Zalith Launcher, gunakan rendererId asli tanpa dipaksa ke opengles3!
+                Os.setenv("POJAV_NATIVEDIR", nativeLibDir, true)
+                Os.setenv("POJAV_RENDERER", rendererId, true)
+                Os.setenv("POJAV_SDL_REUSE_WINDOW", "1", true)
+                Os.setenv("SDL_OPENGL_LIBRARY", rendererId, true)
+
+                if (rendererId.startsWith("opengles2")) {
+                    Os.setenv("LIBGL_ES", "2", true)
+                    Os.setenv("LIBGL_MIPMAP", "3", true)
+                    Os.setenv("LIBGL_NOERROR", "1", true)
+                    Os.setenv("LIBGL_NOINTOVLHACK", "1", true)
+                    Os.setenv("LIBGL_NORMALIZE", "1", true)
                 }
 
                 // Apply renderer specific environment variables
@@ -869,10 +844,10 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                         LoggerBridge.append("▷ [Renderer V2 Env] $k = $v")
                     }
                 } catch (e: Exception) {
-                    LoggerBridge.append("▷ [Renderer V2 Env Warning] Gagal menginjeksi V2 env: ${e.message}")
+                    LoggerBridge.append("▷ [Renderer V2 Env Warning] Failed to inject V2 env: ${e.message}")
                 }
 
-                // Apply EGL specific library path if specified (full absolute path for plugins)
+                // Apply EGL specific library path if specified
                 val eglPath = if (!targetRenderer.eglName.isNullOrBlank()) {
                     val rawEgl = targetRenderer.eglName!!
                     if (rawEgl.startsWith("/")) rawEgl
@@ -881,8 +856,20 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 } else null
 
                 if (!eglPath.isNullOrBlank()) {
-                    Os.setenv("POJAVEXEC_EGL", eglPath, true)
+                    Os.setenv("POJAVEXEC_EGL", targetRenderer.eglName ?: eglPath, true)
                     Os.setenv("SDL_EGL_LIBRARY", eglPath, true)
+                }
+
+                // Standar Zalith: Jika renderer adalah plugin atau MobileGlues atau GL4ES, JANGAN override Mesa/Zink desktop!
+                val skipMesaOverrides = isPlugin || isMobileGlues || targetRenderer.id == "krypton" || targetRenderer.id == "gl4es" || rendererId.startsWith("opengles")
+                if (!skipMesaOverrides) {
+                    Os.setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", true)
+                    Os.setenv("MESA_GL_VERSION_OVERRIDE", "4.6", true)
+                    Os.setenv("MESA_GLSL_VERSION_OVERRIDE", "460", true)
+                    Os.setenv("allow_higher_compat_version", "true", true)
+                    Os.setenv("allow_glsl_extension_directive_midshader", "true", true)
+                    Os.setenv("force_glsl_extensions_warn", "true", true)
+                    LoggerBridge.append("▷ [Mesa Overrides] Applied Zink 4.6 desktop overrides")
                 }
 
                 // Apply Vulkan / Zink / Graphics API settings
@@ -952,13 +939,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 Os.setenv("HOME", gameDir.absolutePath, true)
                 Os.setenv("TMPDIR", cacheDir.absolutePath, true)
                 Os.setenv("PATH", "${runtimeHome.absolutePath}/bin:" + (Os.getenv("PATH") ?: "/system/bin"), true)
-                Os.setenv("LD_LIBRARY_PATH", ldLibraryPath, true)
+                Os.setenv("LD_LIBRARY_PATH", gameLdLibraryPath, true)
                 Os.setenv("AWTSTUB_WIDTH", "$targetWidth", true)
                 Os.setenv("AWTSTUB_HEIGHT", "$targetHeight", true)
                 Os.setenv("ALSOFT_DRIVERS", "opensl", true)
 
-                // Android DNS Resolver Setup (Matches Zalith & Pojav for SRV record resolution)
-                val resolvConf = File(filesDir, "resolv.conf")
+                // Android DNS Resolver Setup (Direct match with Zalith Launcher 2 & Pojav)
+                val resolvConf = File(gameDir, "resolv.conf")
                 val dnsServers = buildSet {
                     try {
                         val cm = getSystemService(android.net.ConnectivityManager::class.java)
@@ -973,86 +960,88 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                     } catch (_: Throwable) {}
                     add("1.1.1.1")
                     add("1.0.0.1")
-                    add("8.8.8.8")
-                    add("8.8.4.4")
                 }
                 val configText = dnsServers.joinToString(separator = "\n") { "nameserver $it" }
                 runCatching {
-                    resolvConf.writeText(configText)
-                    File(gameDir, "resolv.conf").writeText(configText)
+                    if (!resolvConf.exists() || resolvConf.readText().trim() != configText.trim()) {
+                        resolvConf.writeText(configText)
+                    }
+                    val altResolv = File(filesDir, "resolv.conf")
+                    if (!altResolv.exists() || altResolv.readText().trim() != configText.trim()) {
+                        altResolv.writeText(configText)
+                    }
                 }
                 try {
                     Os.setenv("RESOLV_CONF", resolvConf.absolutePath, true)
-                    Os.setenv("RES_OPTIONS", "retrans:1 retry:1 timeout:2", true)
                 } catch (_: Throwable) {}
 
-                // Pre-dlopen Java runtime libraries.
-                // Android JREs can use layouts such as lib/libjli.so + lib/server/libjvm.so
-                // or lib/aarch64/libjli.so + lib/aarch64/server/libjvm.so.
-                // Register every runtime library directory BEFORE dlopen(). Otherwise
-                // DT_NEEDED libraries such as libnet.so can be invisible to Android's
-                // linker namespace when libnio.so is loaded.
-                val runtimeSoFiles = runtimeHome.walkTopDown()
-                    .filter { it.isFile && it.name.endsWith(".so") }
-                    .toList()
+                // Pre-dlopen Java Runtime core libraries (Identical to Zalith Launcher 2 dlopenJavaRuntime)
+                val isJava8 = File(runtimeHome, "jre").exists() || File(runtimeHome, "lib/rt.jar").exists() || File(runtimeHome, "lib/rt.jar.pack").exists()
+                val rtLibDir = if (File(runtimeHome, "jre/lib").exists()) File(runtimeHome, "jre/lib") else File(runtimeHome, "lib")
+                val archLibDir = listOf("aarch64", "aarch32", "arm", "i386", "amd64", "x86_64")
+                    .map { File(rtLibDir, it) }
+                    .firstOrNull { it.exists() && it.isDirectory } ?: rtLibDir
 
-                val runtimeLibDirs = runtimeSoFiles
-                    .mapNotNull { it.parentFile?.absolutePath }
-                    .distinct()
-
-                runtimeLibDirs.forEach { dir ->
-                    if (!ldLibraryPath.split(File.pathSeparator).contains(dir)) {
-                        ldLibraryPath = "${dir}${File.pathSeparator}$ldLibraryPath"
-                    }
+                val rtJliDir = when {
+                    File(rtLibDir, "jli/libjli.so").exists() -> File(rtLibDir, "jli")
+                    File(archLibDir, "jli/libjli.so").exists() -> File(archLibDir, "jli")
+                    else -> rtLibDir
+                }
+                val rtJvmDir = when {
+                    File(rtLibDir, "server/libjvm.so").exists() -> File(rtLibDir, "server")
+                    File(rtLibDir, "client/libjvm.so").exists() -> File(rtLibDir, "client")
+                    File(archLibDir, "server/libjvm.so").exists() -> File(archLibDir, "server")
+                    File(archLibDir, "client/libjvm.so").exists() -> File(archLibDir, "client")
+                    else -> rtLibDir
                 }
 
-                try {
-                    Os.setenv("LD_LIBRARY_PATH", ldLibraryPath, true)
-                } catch (e: Throwable) {
-                    LoggerBridge.append("▷ [Pre-dlopen Warning] LD_LIBRARY_PATH: ${e.message}")
-                }
-                ZLBridge.setLdLibraryPath(ldLibraryPath)
-
-                fun preloadRuntimeLibrary(name: String) {
-                    val so = runtimeSoFiles.firstOrNull { it.name == name }
-                    if (so == null) {
-                        LoggerBridge.append("▷ [Pre-dlopen Warning] $name not found under ${runtimeHome.absolutePath}")
-                        return
-                    }
-
-                    try {
-                        val loaded = ZLBridge.dlopen(so.absolutePath)
-                        if (loaded) {
-                            LoggerBridge.append("▷ [Pre-dlopen] Loaded $name from ${so.parent}")
-                        } else {
-                            LoggerBridge.append("▷ [Pre-dlopen Warning] Failed to load $name from ${so.parent}")
-                        }
-                    } catch (e: Throwable) {
-                        LoggerBridge.append("▷ [Pre-dlopen Warning] $name: ${e.message}")
-                    }
-                }
-
-                // Keep the dependency order used by Pojav-style Android JRE launchers.
-                preloadRuntimeLibrary("libjli.so")
-                preloadRuntimeLibrary("libjvm.so")
-                preloadRuntimeLibrary("libverify.so")
-                preloadRuntimeLibrary("libjava.so")
-                preloadRuntimeLibrary("libnet.so")
-                preloadRuntimeLibrary("libnio.so")
-
-                // Load additional JRE modules after the core libraries.
-                val coreRuntimeNames = setOf("libjli.so", "libjvm.so", "libverify.so", "libjava.so", "libnet.so", "libnio.so")
-                runtimeSoFiles
-                    .filter { it.name !in coreRuntimeNames }
-                    .forEach { so ->
+                val essentialLibs = listOf(
+                    File(rtJliDir, "libjli.so"),
+                    File(rtJvmDir, "libjvm.so"),
+                    File(rtLibDir, "libfreetype.so"),
+                    File(archLibDir, "libfreetype.so"),
+                    File(rtLibDir, "libverify.so"),
+                    File(archLibDir, "libverify.so"),
+                    File(rtLibDir, "libjava.so"),
+                    File(archLibDir, "libjava.so"),
+                    File(rtLibDir, "libnet.so"),
+                    File(archLibDir, "libnet.so"),
+                    File(rtLibDir, "libnio.so"),
+                    File(archLibDir, "libnio.so"),
+                    File(rtLibDir, "libawt.so"),
+                    File(archLibDir, "libawt.so"),
+                    File(rtLibDir, "libawt_headless.so"),
+                    File(archLibDir, "libawt_headless.so"),
+                    File(rtLibDir, "libfontmanager.so"),
+                    File(archLibDir, "libfontmanager.so")
+                )
+                essentialLibs.forEach { so ->
+                    if (so.exists()) {
                         try {
-                            if (ZLBridge.dlopen(so.absolutePath)) {
-                                LoggerBridge.append("▷ [Pre-dlopen] Loaded optional ${so.name}")
-                            }
-                        } catch (_: Throwable) {
-                            // Optional JRE modules may have platform-specific dependencies.
+                            ZLBridge.dlopen(so.absolutePath)
+                            LoggerBridge.append("▷ [Pre-dlopen] Loaded ${so.name}")
+                        } catch (e: Throwable) {
+                            LoggerBridge.append("▷ [Pre-dlopen Warning] ${so.name}: ${e.message}")
                         }
                     }
+                }
+
+                // Pre-dlopen all remaining runtime shared libraries (.so) as Zalith does
+                runtimeHome.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.forEach { so ->
+                    try {
+                        ZLBridge.dlopen(so.absolutePath)
+                    } catch (_: Throwable) {}
+                }
+
+                // Pre-dlopen OpenAL engine (Matches Zalith dlopenEngine)
+                val openalFile = File(nativeLibDir, "libopenal.so")
+                if (openalFile.exists()) {
+                    try {
+                        ZLBridge.dlopen(openalFile.absolutePath)
+                        LoggerBridge.append("▷ [Pre-dlopen] Loaded libopenal.so")
+                    } catch (_: Throwable) {}
+                }
+
                 // Pre-dlopen internal renderer ONLY if NOT a plugin (prevents overriding plugin libraries with internal ones)
                 if (!targetRenderer.isPlugin) {
                     try {
@@ -1126,13 +1115,13 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
 
                 // Pastikan permission executable (0755) pada bin/java dan runtime native libraries
-                ensureRuntimeExecutablePermissions(runtimeHome)
+                com.israadev.nuxlauncher.core.runtime.JavaRuntimeManager.ensureExecutablePermissions(runtimeHome)
 
                 val jvmArgs = mutableListOf<String>()
                 jvmArgs.add("${runtimeHome.absolutePath}/bin/java")
                 jvmArgs.add("-Djava.home=${runtimeHome.absolutePath}")
                 jvmArgs.add("-Djava.io.tmpdir=${cacheDir.absolutePath}")
-                jvmArgs.add("-Djava.library.path=$ldLibraryPath")
+                jvmArgs.add("-Djava.library.path=$gameLdLibraryPath")
                 jvmArgs.add("-Dorg.lwjgl.librarypath=$effectiveLwjglDir")
                 jvmArgs.add("-Dorg.lwjgl.opengl.libname=$glLibPath")
                 jvmArgs.add("-Dorg.lwjgl.openal.libname=$nativeLibDir/libopenal.so")
@@ -1163,49 +1152,18 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 jvmArgs.add("-Dsun.stdout.encoding=UTF-8")
                 jvmArgs.add("-Dsun.stderr.encoding=UTF-8")
 
-                // Robust Android Socket & Networking Stabilization (Direct match with Zalith / Pojav)
+                // High-performance Android Network & Netty Socket stabilization (Direct match with Zalith)
                 jvmArgs.add("-Dext.net.resolvPath=${resolvConf.absolutePath}")
                 jvmArgs.add("-Djava.net.preferIPv4Stack=true")
                 jvmArgs.add("-Djava.net.preferIPv6Addresses=false")
-                jvmArgs.add("-Dsun.net.dns.nameservers=${dnsServers.joinToString(",")}")
-                jvmArgs.add("-Ddns.server=${dnsServers.first()}")
-                jvmArgs.add("-Dsun.net.spi.nameservice.nameservers=${dnsServers.joinToString(",")}")
-                jvmArgs.add("-Dsun.net.spi.nameservice.provider.1=dns,sun")
+                jvmArgs.add("-Dio.netty.native.workdir=${cacheDir.absolutePath}")
+                jvmArgs.add("-Djna.tmpdir=${cacheDir.absolutePath}")
+                jvmArgs.add("-Dorg.lwjgl.system.SharedLibraryExtractPath=${cacheDir.absolutePath}")
                 jvmArgs.add("-Dio.netty.tryReflectionSetAccessible=true")
-                jvmArgs.add("-Dnetworkaddress.cache.ttl=30")
-                jvmArgs.add("-Dnetworkaddress.cache.negative.ttl=10")
-
-                // Adaptive heap sizing prevents Minecraft from reserving too much RAM
-                // on low-memory phones while still respecting the user's setting on stronger devices.
-                val totalRamMb = com.israadev.nuxlauncher.core.settings.SettingsManager.getTotalDeviceMemoryMb(this@GameActivity)
-                val availableRamMb = com.israadev.nuxlauncher.core.settings.SettingsManager.getAvailableDeviceMemoryMb(this@GameActivity)
-                val requestedRamMb = activeSettings.ramMb.coerceAtLeast(768)
-                val maxSafeRamMb = when {
-                    totalRamMb <= 3072 -> (totalRamMb - 900).coerceAtLeast(1024)
-                    totalRamMb <= 4096 -> (totalRamMb - 1100).coerceAtLeast(1536)
-                    totalRamMb <= 6144 -> (totalRamMb - 1400).coerceAtLeast(2048)
-                    else -> (totalRamMb - 1800).coerceAtLeast(3072)
-                }
-                val effectiveRamMb = minOf(requestedRamMb, maxSafeRamMb, (availableRamMb + 512).coerceAtLeast(1024))
-                val effectiveInitialHeapMb = activeSettings.initialHeapMb
-                    .coerceAtLeast(128)
-                    .coerceAtMost((effectiveRamMb / 3).coerceAtLeast(128))
 
                 jvmArgs.add("-XX:ActiveProcessorCount=${Runtime.getRuntime().availableProcessors()}")
-                jvmArgs.add("-Xms${effectiveInitialHeapMb}M")
-                jvmArgs.add("-Xmx${effectiveRamMb}M")
-
-                if (activeSettings.autoOptimizeMinecraft) {
-                    // These are standard HotSpot 17 options. G1 targets shorter pauses,
-                    // while explicit-GC suppression avoids avoidable full-GC stalls.
-                    jvmArgs.add("-XX:+UseG1GC")
-                    jvmArgs.add("-XX:MaxGCPauseMillis=100")
-                    jvmArgs.add("-XX:+ParallelRefProcEnabled")
-                    jvmArgs.add("-XX:G1ReservePercent=15")
-                    jvmArgs.add("-XX:+DisableExplicitGC")
-                    jvmArgs.add("-XX:+UseStringDeduplication")
-                    LoggerBridge.append("▷ [Game Optimize] RAM=${effectiveRamMb}MB, Xms=${effectiveInitialHeapMb}MB, G1GC enabled")
-                }
+                jvmArgs.add("-Xms${activeSettings.initialHeapMb}M")
+                jvmArgs.add("-Xmx${activeSettings.ramMb}M")
                 if (activeSettings.customJvmArgs.isNotBlank()) {
                     activeSettings.customJvmArgs.split(" ")
                         .map { it.trim() }
@@ -1220,17 +1178,54 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                     LoggerBridge.append("▷ Enabled MioLibPatcher bytecode agent")
                 }
 
-                // Enable authlib-injector if using Ely.by or custom auth server
-                if (!authlibInjectorPath.isNullOrBlank() && !authlibUrl.isNullOrBlank()) {
+                // Enable authlib-injector if using Ely.by, custom auth server, or offline custom skin/cape
+                if (!authlibInjectorPath.isNullOrBlank()) {
                     val authlibJar = File(authlibInjectorPath!!)
                     if (authlibJar.exists()) {
-                        jvmArgs.add("-javaagent:${authlibJar.absolutePath}=$authlibUrl")
-                        jvmArgs.add("-Dauthlibinjector.side=client")
-                        LoggerBridge.append("▷ Enabled authlib-injector for external auth ($authlibUrl)")
+                        var effectiveAuthlibUrl: String? = null
+
+                        // 1. External auth server (e.g., Ely.by)
+                        if (!authlibUrl.isNullOrBlank() && !authlibUrl!!.contains("127.0.0.1") && !authlibUrl!!.contains("localhost")) {
+                            effectiveAuthlibUrl = authlibUrl
+                        } else {
+                            // 2. Offline custom skin/cape: Run local server directly inside :game process
+                            val skinFile = skinPath?.let { File(it) }?.takeIf { it.exists() }
+                            val capeFile = capePath?.let { File(it) }?.takeIf { it.exists() }
+
+                            if (skinFile != null || capeFile != null) {
+                                try {
+                                    com.israadev.nuxlauncher.core.account.offline.OfflineYggdrasilServer.activeInstance?.stop()
+                                    val server = com.israadev.nuxlauncher.core.account.offline.OfflineYggdrasilServer(0)
+                                    server.addCharacter(
+                                        username = username,
+                                        uuid = uuid,
+                                        skinFile = skinFile,
+                                        capeFile = capeFile,
+                                        isSlim = skinModel == "slim"
+                                    )
+                                    val port = server.start()
+                                    if (port > 0 && server.isAliveAndResponding()) {
+                                        effectiveAuthlibUrl = "http://127.0.0.1:$port"
+                                        LoggerBridge.append("▷ Offline Yggdrasil skin server running on port $port")
+                                    } else {
+                                        LoggerBridge.append("⚠️ Offline skin server failed to start, skipping authlib-injector")
+                                        server.stop()
+                                    }
+                                } catch (e: Exception) {
+                                    LoggerBridge.append("⚠️ Offline skin server error: ${e.message}, skipping authlib-injector")
+                                }
+                            }
+                        }
+
+                        if (!effectiveAuthlibUrl.isNullOrBlank()) {
+                            jvmArgs.add("-javaagent:${authlibJar.absolutePath}=$effectiveAuthlibUrl")
+                            jvmArgs.add("-Dauthlibinjector.side=client")
+                            LoggerBridge.append("▷ Enabled authlib-injector for auth ($effectiveAuthlibUrl)")
+                        }
                     }
                 }
 
-                if (runtimeName.contains("21") || runtimeName.contains("25") || runtimeName.contains("17")) {
+                if (!isJava8) {
                     jvmArgs.add("--add-opens=java.base/java.lang=ALL-UNNAMED")
                     jvmArgs.add("--add-opens=java.base/java.lang.reflect=ALL-UNNAMED")
                     jvmArgs.add("--add-opens=java.base/java.util=ALL-UNNAMED")
@@ -1291,14 +1286,19 @@ class GameActivity : ComponentActivity(), SurfaceHolder.Callback {
                 LoggerBridge.appendTitle("JVM Launch Command")
                 jvmArgs.forEach { LoggerBridge.append("▷ $it") }
 
-                CrashManager.onGameSessionStarted(this, instanceName, mcVersion, activeSettings.selectedRenderer, gameDir.absolutePath)
+                CrashManager.onGameSessionStarted(
+                    context = this,
+                    instanceName = instanceName,
+                    mcVersion = mcVersion,
+                    rendererId = activeSettings.selectedRenderer,
+                    gameDirPath = gameDir.absolutePath,
+                    loader = loader,
+                    loaderVersion = loaderVersion,
+                    installedMods = installedMods
+                )
                 liveLogs.add("[NUX Engine] Memulai eksekusi VMLauncher.launchJVM()...")
-                val exitCode = try {
-                    VMLauncher.launchJVM(jvmArgs.toTypedArray())
-                } finally {
-                    restoreVoxyAndroidCompatibility(gameDir, voxyBackup)
-                }
-                liveLogs.add("[NUX Engine] JVM selesai dengan kode keluar: $exitCode")
+                val exitCode = VMLauncher.launchJVM(jvmArgs.toTypedArray())
+                liveLogs.add("[NUX Engine] JVM terminated with exit code: $exitCode")
                 runOnUiThread {
                     handleGameExit(exitCode, false)
                 }
@@ -1331,7 +1331,9 @@ fun GameScreen(
     isGameRenderingState: MutableState<Boolean>,
     onSurfaceReady: (SurfaceHolder) -> Unit,
     onResolutionChange: (Int) -> Unit = {},
-    onExit: () -> Unit
+    onExit: () -> Unit,
+    onRequestStartRecord: (ScreenRecordConfig) -> Unit = {},
+    onRequestStopRecord: () -> Unit = {}
 ) {
     var isControlVisible by isControlVisibleState
     var isGameRendering by isGameRenderingState
@@ -1339,6 +1341,10 @@ fun GameScreen(
     val showLoadingOverlay = !isGameRendering && !isManualLoadingDismissed
 
     var showInGameSettingsDialog by remember { mutableStateOf(false) }
+    var inGameSettingsInitialTab by remember { mutableIntStateOf(0) }
+    var showPremiumDialog by remember { mutableStateOf(false) }
+    val recordState by ScreenRecordManager.recordState.collectAsState()
+    var isCustomGuiEditorActive by remember { mutableStateOf(false) }
     var isKeyboardRequested by remember { mutableStateOf(false) }
     var isConsoleVisible by remember { mutableStateOf(false) }
     var isConsoleExpanded by remember { mutableStateOf(false) }
@@ -1347,6 +1353,7 @@ fun GameScreen(
     var fpsMode by remember { mutableStateOf(FpsMode.NORMAL) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    val gameActivity = context as? GameActivity
 
     // Handler siklus 3-klik tombol FPS
     val cycleFpsMode: () -> Unit = {
@@ -1354,17 +1361,17 @@ fun GameScreen(
             FpsMode.NORMAL -> {
                 fpsMode = FpsMode.PINNED
                 isConsoleVisible = false
-                Toast.makeText(context, "📌 FPS Di-Pin (Tetap tampil saat GUI disembunyikan)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "📌 FPS Pinned (Visible even when GUI is hidden)", Toast.LENGTH_SHORT).show()
             }
             FpsMode.PINNED -> {
                 fpsMode = FpsMode.SHOW_LOG
                 isConsoleVisible = true
-                Toast.makeText(context, "📜 Menampilkan Live Log Minecraft", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "📜 Showing Minecraft Live Logs", Toast.LENGTH_SHORT).show()
             }
             FpsMode.SHOW_LOG -> {
                 fpsMode = FpsMode.NORMAL
                 isConsoleVisible = false
-                Toast.makeText(context, "FPS Mode Normal (Mengikuti visibilitas GUI)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "FPS Normal Mode (Follows GUI visibility)", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1399,74 +1406,59 @@ fun GameScreen(
         val screenWidth = constraints.maxWidth.toFloat()
         val screenHeight = constraints.maxHeight.toFloat()
 
-        // The game framebuffer can have a different aspect ratio than the physical
-        // display. SurfaceView scales its buffer to the View bounds without preserving
-        // aspect ratio, so using fillMaxSize() would stretch 4:3/16:10/custom modes.
-        // Keep the actual SurfaceView at the same aspect ratio as the selected
-        // framebuffer and center it inside the full-screen input/HUD layer.
-        val renderAspect = remember(
-            launcherSettings.gameResolutionMode,
-            launcherSettings.customResolutionWidth,
-            launcherSettings.customResolutionHeight,
-            launcherSettings.resolutionRatio
-        ) {
-            when (launcherSettings.gameResolutionMode.uppercase()) {
-                "1920X1080" -> 1920f / 1080f
-                "4:3" -> 4f / 3f
-                "MCSX" -> 1280f / 960f
-                "CUSTOM" -> {
-                    val w = launcherSettings.customResolutionWidth.coerceAtLeast(1)
-                    val h = launcherSettings.customResolutionHeight.coerceAtLeast(1)
-                    w.toFloat() / h.toFloat()
-                }
-                // Native keeps the device/window aspect ratio; resolutionRatio only
-                // changes pixel density and must never be treated as an aspect ratio.
-                else -> if (screenHeight > 0f) screenWidth / screenHeight else 16f / 9f
-            }
-        }
-
-        val renderWidthPx = minOf(screenWidth, screenHeight * renderAspect)
-        val renderHeightPx = minOf(screenHeight, screenWidth / renderAspect)
-        val renderLeftPx = (screenWidth - renderWidthPx) / 2f
-        val renderTopPx = (screenHeight - renderHeightPx) / 2f
-        val density = LocalDensity.current
-        val renderWidthDp = with(density) { renderWidthPx.toDp() }
-        val renderHeightDp = with(density) { renderHeightPx.toDp() }
-
         var cursorX by remember { mutableFloatStateOf(0f) }
         var cursorY by remember { mutableFloatStateOf(0f) }
         var isMousePressed by remember { mutableStateOf(false) }
 
-        LaunchedEffect(renderWidthPx, renderHeightPx) {
-            cursorX = renderLeftPx + renderWidthPx / 2f
-            cursorY = renderTopPx + renderHeightPx / 2f
+        var previousCursorMode by remember { mutableIntStateOf(gameCursorMode) }
 
-            val winW = CallbackBridge.windowWidth
-            val winH = CallbackBridge.windowHeight
-            if (winW > 0 && winH > 0) {
-                CallbackBridge.sendCursorPos(winW / 2f, winH / 2f)
+        // Otomatis kembalikan kursor ke tengah saat baru mulai & saat buka inventory/chest (setelah kursor hilang in-game)
+        LaunchedEffect(gameCursorMode, screenWidth, screenHeight) {
+            if (screenWidth > 0f && screenHeight > 0f) {
+                val isInitial = (cursorX == 0f && cursorY == 0f)
+                val isReturningToMenu = (gameCursorMode == CURSOR_ENABLED && previousCursorMode == CURSOR_DISABLED)
+                if (isInitial || isReturningToMenu) {
+                    cursorX = screenWidth / 2f
+                    cursorY = screenHeight / 2f
+                    val winW = CallbackBridge.windowWidth
+                    val winH = CallbackBridge.windowHeight
+                    val targetX = if (screenWidth > 0 && winW > 0) cursorX * (winW.toFloat() / screenWidth) else cursorX
+                    val targetY = if (screenHeight > 0 && winH > 0) cursorY * (winH.toFloat() / screenHeight) else cursorY
+                    CallbackBridge.sendCursorPos(targetX, targetY)
+                }
             }
+            previousCursorMode = gameCursorMode
         }
 
-        // 1. OpenGL/Vulkan Surface View.
-        // The SurfaceView itself is constrained to the selected aspect ratio;
-        // black space outside it becomes letterbox/pillarbox instead of stretching.
+        // 1. OpenGL/Vulkan Surface View (Pure rendering surface)
         AndroidView(
             factory = { ctx ->
                 SurfaceView(ctx).apply {
                     onSurfaceReady(holder)
                 }
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    // Keep SurfaceView at real window bounds for native/SDL binding,
-                    // then scale the SurfaceView itself to preserve game aspect ratio.
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
-                    scaleX = if (screenWidth > 0f) renderWidthPx / screenWidth else 1f
-                    scaleY = if (screenHeight > 0f) renderHeightPx / screenHeight else 1f
-                }
+            modifier = Modifier.fillMaxSize()
         )
+
+        if (isCustomGuiEditorActive) {
+            // Live In-Game Custom GUI Editor (Overlay di atas SurfaceView game dengan latar transparan blur)
+            CustomGuiEditorScreen(
+                isIngame = true,
+                onNavigateBack = {
+                    isCustomGuiEditorActive = false
+                }
+            )
+        } else {
+            // Physical Mouse Mode State (Zalith-style: auto-hide virtual pointer when physical mouse is used)
+            var isPhysicalMouseMode by remember {
+            mutableStateOf(
+                if (PhysicalMouseChecker.physicalMouseConnected) {
+                    launcherSettings.physicalMouseMode
+                } else {
+                    false
+                }
+            )
+        }
 
         // 2. Zalith-Style Touchpad & Input Controller Layer
         SwitchableMouseLayout(
@@ -1477,43 +1469,31 @@ fun GameScreen(
             controlMode = mouseControlMode,
             cursorPosition = Offset(cursorX, cursorY),
             cursorSensitivity = launcherSettings.cursorSensitivity / 100f,
+            requestPointerCapture = !launcherSettings.physicalMouseMode,
             onCursorPositionChange = { newPos ->
-                cursorX = newPos.x.coerceIn(renderLeftPx, renderLeftPx + renderWidthPx)
-                cursorY = newPos.y.coerceIn(renderTopPx, renderTopPx + renderHeightPx)
+                cursorX = newPos.x
+                cursorY = newPos.y
+            },
+            onPhysicalMouseModeChange = { isPhysical ->
+                isPhysicalMouseMode = isPhysical
             },
             onMouse = {
+                isPhysicalMouseMode = true
                 isControlVisible = false
             },
             onTouch = {
-                // Do not auto-show; GUI visibility is explicitly controlled by the user via the HIDE/SHOW GUI button
+                isPhysicalMouseMode = false
             },
             onTap = { pos ->
-                // Ignore taps in the letterbox/pillarbox area and map only the
-                // visible game rectangle back to the actual framebuffer.
-                val insideGame =
-                    pos.x >= renderLeftPx &&
-                        pos.x <= renderLeftPx + renderWidthPx &&
-                        pos.y >= renderTopPx &&
-                        pos.y <= renderTopPx + renderHeightPx
-
-                if (insideGame) {
-                    val winW = CallbackBridge.windowWidth
-                    val winH = CallbackBridge.windowHeight
-                    val localX = pos.x - renderLeftPx
-                    val localY = pos.y - renderTopPx
-                    val targetX = if (renderWidthPx > 0 && winW > 0) {
-                        localX * (winW.toFloat() / renderWidthPx)
-                    } else localX
-                    val targetY = if (renderHeightPx > 0 && winH > 0) {
-                        localY * (winH.toFloat() / renderHeightPx)
-                    } else localY
-
-                    CallbackBridge.putMouseEventWithCoords(
-                        LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_LEFT,
-                        targetX,
-                        targetY
-                    )
-                }
+                val winW = CallbackBridge.windowWidth
+                val winH = CallbackBridge.windowHeight
+                val targetX = if (screenWidth > 0 && winW > 0) pos.x * (winW.toFloat() / screenWidth) else pos.x
+                val targetY = if (screenHeight > 0 && winH > 0) pos.y * (winH.toFloat() / screenHeight) else pos.y
+                CallbackBridge.putMouseEventWithCoords(
+                    LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_LEFT,
+                    targetX,
+                    targetY
+                )
             },
             onLongPress = {
                 isMousePressed = true
@@ -1552,8 +1532,11 @@ fun GameScreen(
             )
         }
 
-        // 3. Visible Desktop Virtual Cursor Pointer (Zalith Style - automatically visible ONLY in menus)
+        // 3. Visible Desktop Virtual Cursor Pointer (Zalith Style - automatically visible ONLY in menus, hidden when external mouse is active)
         val shouldShowPointer = if (mouseControlMode == MouseControlMode.CLICK && launcherSettings.hideMouseInClickMode) {
+            false
+        } else if (PhysicalMouseChecker.physicalMouseConnected && isPhysicalMouseMode && launcherSettings.physicalMouseMode) {
+            // Sembunyikan mouse virtual jika mouse fisik eksternal terhubung & sedang digunakan
             false
         } else {
             gameCursorMode == CURSOR_ENABLED && cursorX > 0f && cursorY > 0f
@@ -1566,6 +1549,45 @@ fun GameScreen(
                 isPressed = isMousePressed,
                 cursorSizeDp = launcherSettings.mouseSizeDp
             )
+        }
+
+        // Floating Cyber REC Indicator (Tap to stop recording)
+        if (recordState.isRecording) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 10.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xD9180808))
+                    .border(1.2.dp, Color(0xFFEF4444), RoundedCornerShape(20.dp))
+                    .clickable {
+                        onRequestStopRecord()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(Color(0xFFEF4444), CircleShape)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "REC ${recordState.formattedDuration}",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "TAP TO STOP",
+                        color = Color(0xFFFCA5A5),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp
+                    )
+                }
+            }
         }
 
         // 3. HUD / Live Debug Console Layer (Obsidian Cyber-Glass)
@@ -1584,9 +1606,12 @@ fun GameScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Clickable FPS badge in console (Klik ke-3 untuk kembali normal)
+                    // Clickable FPS badge in console (Klik untuk membuka menu in-game)
                     Box(
-                        modifier = Modifier.clickable { showInGameSettingsDialog = true }
+                        modifier = Modifier.clickable {
+                            inGameSettingsInitialTab = 0
+                            showInGameSettingsDialog = true
+                        }
                     ) {
                         NuxBadge(
                             text = if (currentFps > 0) "$currentFps FPS" else "FPS: --",
@@ -1666,22 +1691,16 @@ fun GameScreen(
         }
 
         // 4. Virtual Controls & Customizable System Controls (FPS, Keyboard, Hide/Show GUI, Close)
+        val density = LocalDensity.current
         customButtons.forEach { btn ->
             val btnWidthPx = with(density) { btn.widthDp.dp.toPx() }
             val btnHeightPx = with(density) { btn.heightDp.dp.toPx() }
 
-            // Virtual controls use the same letterboxed game viewport as the
-            // SurfaceView, not the full device-sized Compose overlay. This keeps
-            // their visual positions aligned when using 4:3, 16:9, or custom modes.
-            val centerX = renderLeftPx + renderWidthPx * (btn.xPercent / 100f)
-            val centerY = renderTopPx + renderHeightPx * (btn.yPercent / 100f)
+            val centerX = screenWidth * (btn.xPercent / 100f)
+            val centerY = screenHeight * (btn.yPercent / 100f)
 
-            val minLeft = renderLeftPx
-            val maxLeft = (renderLeftPx + renderWidthPx - btnWidthPx).coerceAtLeast(minLeft)
-            val minTop = renderTopPx
-            val maxTop = (renderTopPx + renderHeightPx - btnHeightPx).coerceAtLeast(minTop)
-            val leftPx = (centerX - btnWidthPx / 2f).coerceIn(minLeft, maxLeft)
-            val topPx = (centerY - btnHeightPx / 2f).coerceIn(minTop, maxTop)
+            val leftPx = (centerX - btnWidthPx / 2f).coerceIn(0f, (screenWidth - btnWidthPx).coerceAtLeast(0f))
+            val topPx = (centerY - btnHeightPx / 2f).coerceIn(0f, (screenHeight - btnHeightPx).coerceAtLeast(0f))
 
             val leftDp = with(density) { leftPx.toDp() }
             val topDp = with(density) { topPx.toDp() }
@@ -1714,7 +1733,10 @@ fun GameScreen(
                                         if (isPinned) Color(0xFF38BDF8) else Color(0x3834D399),
                                         RoundedCornerShape(btn.cornerRadiusDp.dp)
                                     )
-                                    .clickable { cycleFpsMode() },
+                                    .clickable {
+                                        inGameSettingsInitialTab = 0
+                                        showInGameSettingsDialog = true
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Row(
@@ -1825,14 +1847,68 @@ fun GameScreen(
                             }
                         }
                     }
+                    "RECORD" -> {
+                        // Virtual On-Screen Screen Recorder Button
+                        if (isControlVisible) {
+                            val isRec = recordState.isRecording
+                            Box(
+                                modifier = buttonModifier
+                                    .size(width = btn.widthDp.dp, height = btn.heightDp.dp)
+                                    .alpha(btn.opacity)
+                                    .background(
+                                        if (isRec) Color(0xCCEF4444) else Color(0x730A0E17),
+                                        RoundedCornerShape(btn.cornerRadiusDp.dp)
+                                    )
+                                    .border(
+                                        1.5.dp,
+                                        if (isRec) Color(0xFFEF4444) else Color(0xFFF59E0B),
+                                        RoundedCornerShape(btn.cornerRadiusDp.dp)
+                                    )
+                                    .clickable {
+                                        inGameSettingsInitialTab = 3
+                                        showInGameSettingsDialog = true
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .background(
+                                                if (isRec) Color.White else Color(0xFFEF4444),
+                                                CircleShape
+                                            )
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = if (isRec) recordState.formattedDuration else "REC",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 10.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
-                // Regular Minecraft Touch Control Button
+                // Regular Minecraft Touch Control Button or Joystick
                 if (isControlVisible) {
-                    CustomVirtualButton(
-                        button = btn,
-                        modifier = buttonModifier
-                    )
+                    if (btn.isJoystick) {
+                        CustomVirtualJoystick(
+                            button = btn,
+                            modifier = buttonModifier
+                        )
+                    } else {
+                        CustomVirtualButton(
+                            button = btn,
+                            modifier = buttonModifier
+                        )
+                    }
                 }
             }
         }
@@ -1864,14 +1940,14 @@ fun GameScreen(
                                 .padding(18.dp)
                         ) {
                             Text(
-                                text = "KELUAR DARI MINECRAFT?",
+                                text = "EXIT MINECRAFT?",
                                 color = NuxColors.DarkGray,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 15.sp
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Proses JVM Minecraft akan dihentikan dan Anda akan kembali ke menu launcher.",
+                                text = "The Minecraft JVM process will be stopped and you will return to the launcher.",
                                 color = NuxColors.GrayNeutral,
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp
@@ -1890,7 +1966,7 @@ fun GameScreen(
                                     cornerRadius = 8.dp,
                                     modifier = Modifier.height(36.dp)
                                 ) {
-                                    Text("BATAL", fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                    Text("CANCEL", fontWeight = FontWeight.Black, fontSize = 11.sp)
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 NuxButton(
@@ -1904,7 +1980,7 @@ fun GameScreen(
                                     cornerRadius = 8.dp,
                                     modifier = Modifier.height(36.dp)
                                 ) {
-                                    Text("KELUAR ✕", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
+                                    Text("QUIT ✕", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
                                 }
                             }
                         }
@@ -1912,29 +1988,40 @@ fun GameScreen(
                 }
             }
         }
-    }
 
+        // In-Game Settings Modal (Pencet tombol FPS untuk membuka)
         InGameSettingsDialog(
             visible = showInGameSettingsDialog,
             onDismissRequest = { showInGameSettingsDialog = false },
+            initialTab = inGameSettingsInitialTab,
             currentFps = currentFps,
             instanceName = instanceName,
             mcVersion = mcVersion,
             currentResolutionRatio = launcherSettings.resolutionRatio,
-            onResolutionChange = { newRatio -> onResolutionChange(newRatio) },
+            onResolutionChange = { newRatio ->
+                onResolutionChange(newRatio)
+            },
             fpsMode = fpsMode,
-            onFpsModeChange = { newMode -> fpsMode = newMode },
+            onFpsModeChange = { newMode ->
+                fpsMode = newMode
+            },
             onOpenConsoleLog = {
                 fpsMode = FpsMode.SHOW_LOG
                 isConsoleVisible = true
             },
             cursorSensitivity = launcherSettings.cursorSensitivity,
             onCursorSensitivityChange = { newSens ->
-                SettingsManager.updateSettings(context, launcherSettings.copy(cursorSensitivity = newSens))
+                SettingsManager.updateSettings(
+                    context,
+                    launcherSettings.copy(cursorSensitivity = newSens)
+                )
             },
             captureSensitivity = launcherSettings.captureSensitivity,
             onCaptureSensitivityChange = { newSens ->
-                SettingsManager.updateSettings(context, launcherSettings.copy(captureSensitivity = newSens))
+                SettingsManager.updateSettings(
+                    context,
+                    launcherSettings.copy(captureSensitivity = newSens)
+                )
             },
             mouseControlMode = mouseControlMode,
             onMouseControlModeChange = { newMode ->
@@ -1944,15 +2031,44 @@ fun GameScreen(
                 )
             },
             isControlVisible = isControlVisible,
-            onToggleControlVisibility = { isControlVisible = !isControlVisible },
-            onRequestKeyboard = { isKeyboardRequested = true },
+            onToggleControlVisibility = {
+                isControlVisible = !isControlVisible
+            },
+            onRequestKeyboard = {
+                isKeyboardRequested = true
+            },
             onSendKeycode = { keycode ->
                 CallbackBridge.sendKeyPress(keycode, true)
                 CallbackBridge.sendKeyPress(keycode, false)
             },
-            onForceExitRequest = { showExitConfirmDialog = true }
+            onForceExitRequest = {
+                showExitConfirmDialog = true
+            },
+            onOpenCustomGui = {
+                showInGameSettingsDialog = false
+                isCustomGuiEditorActive = true
+            },
+            isRecording = recordState.isRecording,
+            recordingDurationSeconds = recordState.durationSeconds,
+            onRequestStartRecord = { config ->
+                onRequestStartRecord(config)
+            },
+            onStopRecord = {
+                onRequestStopRecord()
+            },
+            onOpenPremium = {
+                showPremiumDialog = true
+            }
         )
 
+        // Nux Premium Dialog in-game
+        if (showPremiumDialog) {
+            NuxPremiumDialog(
+                onDismissRequest = { showPremiumDialog = false }
+            )
+        }
+        }
+    }
 }
 
 @Composable

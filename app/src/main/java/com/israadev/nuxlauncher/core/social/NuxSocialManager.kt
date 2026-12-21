@@ -71,6 +71,12 @@ object NuxSocialManager {
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
+    private val _onlineRecommendations = MutableStateFlow<List<NuxUserProfile>>(emptyList())
+    val onlineRecommendations: StateFlow<List<NuxUserProfile>> = _onlineRecommendations.asStateFlow()
+
+    private val _isLoadingRecommendations = MutableStateFlow(false)
+    val isLoadingRecommendations: StateFlow<Boolean> = _isLoadingRecommendations.asStateFlow()
+
     // Jobs
     private var syncJob: Job? = null
     private var chatJob: Job? = null
@@ -82,7 +88,40 @@ object NuxSocialManager {
     private data class CachedProfile(val profile: NuxUserProfile, val timestamp: Long)
     private val profileCache = ConcurrentHashMap<String, CachedProfile>()
 
-    private fun getCurrentUser(): AuthUser? = AccountManager.launcherUser.value
+    fun getCurrentUser(): AuthUser? = AccountManager.launcherUser.value
+
+    @Volatile var serverTimeOffset: Long = 0L
+    private var lastTimeOffsetSync: Long = 0L
+
+    suspend fun syncServerTimeOffset() = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (now - lastTimeOffsetSync < 60_000L && serverTimeOffset != 0L) return@withContext
+        try {
+            val res = AuthService.getApi("/api/presence")
+            res.onSuccess { jsonStr ->
+                val json = JSONObject(jsonStr)
+                if (json.has("serverTime")) {
+                    val sTime = json.getLong("serverTime")
+                    serverTimeOffset = sTime - System.currentTimeMillis()
+                    lastTimeOffsetSync = System.currentTimeMillis()
+                    Log.d(TAG, "Server time offset updated: ${serverTimeOffset}ms")
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun notifyGameExitSync(explicitUid: String? = null) {
+        isInGame = false
+        val targetUid = explicitUid ?: getCurrentUser()?.uid ?: return
+        try {
+            val payload = org.json.JSONObject().apply {
+                put("uid", targetUid)
+                put("status", "online")
+                put("platform", "android")
+            }
+            AuthService.postApiSync("/api/presence", payload.toString(), timeoutSec = 2)
+        } catch (_: Throwable) {}
+    }
 
     private var cachedToken: String? = null
     private var tokenExpiry: Long = 0L
@@ -146,14 +185,20 @@ object NuxSocialManager {
         if (syncJob?.isActive == true) return
         syncJob = scope.launch {
             try {
+                syncServerTimeOffset()
                 syncProfileToPublic()
                 updateMyPresence()
             } catch (e: Exception) {
                 Log.w(TAG, "Initial sync failed", e)
             }
 
+            var loopCount = 0
             while (isActive) {
                 try {
+                    if (loopCount % 20 == 0) {
+                        syncServerTimeOffset()
+                    }
+                    loopCount++
                     fetchFriends()
                     fetchVoiceRooms()
                 } catch (e: Exception) {
@@ -182,12 +227,17 @@ object NuxSocialManager {
                     updateMyPresence("in_game")
                 } catch (_: Exception) {}
             }
+        } else {
+            scope.launch {
+                try {
+                    updateMyPresence("online")
+                } catch (_: Exception) {}
+            }
         }
     }
 
     fun onAppForeground() {
         val user = getCurrentUser() ?: return
-        if (!user.isActivated) return
         startPresenceHeartbeat()
         scope.launch {
             try {
@@ -346,7 +396,7 @@ object NuxSocialManager {
             val friendsMap: Map<String, String> = gson.fromJson(body, type) ?: emptyMap()
 
             val friendList = mutableListOf<NuxFriend>()
-            val now = System.currentTimeMillis()
+            val now = System.currentTimeMillis() + serverTimeOffset
 
             for ((fUid, relStatus) in friendsMap) {
                 val profile = fetchUserProfile(fUid, token)
@@ -368,7 +418,10 @@ object NuxSocialManager {
 
                 val pStatus = profile?.status ?: "offline"
                 val pLastOnline = profile?.lastOnline
-                val isFresh = if (pLastOnline != null) (now - pLastOnline) < 75_000L else false
+                val isFresh = if (pLastOnline != null) {
+                    val diff = now - pLastOnline
+                    diff in -30_000L..85_000L
+                } else false
                 val isOnline = (pStatus == "online" || pStatus == "in_game") && isFresh
                 val isInGame = pStatus == "in_game" && isFresh
 
@@ -387,7 +440,8 @@ object NuxSocialManager {
                         platform = profile?.platform ?: "windows",
                         isAndroid = profile?.isAndroid ?: false,
                         isVerified = profile?.isVerified ?: false,
-                        isPremium = profile?.isPremium ?: false
+                        isPremium = profile?.isPremium ?: false,
+                        inGameInstance = if (isInGame) profile?.inGameInstance else null
                     )
                 )
             }
@@ -453,6 +507,7 @@ object NuxSocialManager {
                         json.optString("badge", "").equals("verified", ignoreCase = true)
                 val isPremium = json.optBoolean("isPremium", false) ||
                         json.has("subscription") && json.optJSONObject("subscription")?.has("tier") == true
+                val inGameInstance = if (json.has("inGameInstance") && !json.isNull("inGameInstance")) json.optString("inGameInstance") else null
 
                 // Fallback avatar jika photo kosong: Cek akun Minecraft user di Firebase
                 if (photo.isBlank()) {
@@ -511,7 +566,8 @@ object NuxSocialManager {
                         platform = platform,
                         isAndroid = isAndroid,
                         isVerified = isVerified,
-                        isPremium = isPremium
+                        isPremium = isPremium,
+                        inGameInstance = inGameInstance
                     )
                     profileCache[uid] = CachedProfile(prof, now)
                     return@withContext prof
@@ -605,6 +661,137 @@ object NuxSocialManager {
         } catch (_: Exception) {} finally {
             _searchResults.value = results
             _isSearching.value = false
+        }
+    }
+
+    /**
+     * Mengambil rekomendasi pengguna yang sedang online (maksimal 50 user, acak/shuffled).
+     * Jika online < 50, tampilkan semua user yang sedang online.
+     * Jika tidak ada yang online, tampilkan pengguna terdaftar aktif secara acak.
+     */
+    suspend fun fetchOnlineRecommendations(maxLimit: Int = 50) = withContext(Dispatchers.IO) {
+        val myUid = getCurrentUser()?.uid ?: ""
+        var token = getAuthToken()
+        _isLoadingRecommendations.value = true
+
+        try {
+            val now = System.currentTimeMillis()
+            val onlineCandidates = mutableListOf<NuxUserProfile>()
+            val otherCandidates = mutableListOf<NuxUserProfile>()
+            val processedUids = mutableSetOf<String>()
+
+            // 1. Ambil data public profiles
+            var url = buildUrl("shared_social/public_profiles", token)
+            var resp = client.newCall(Request.Builder().url(url).get().build()).execute()
+            if (resp.code == 401 || resp.code == 403) {
+                resp.close()
+                token = getAuthToken(forceRefresh = true)
+                url = buildUrl("shared_social/public_profiles", token)
+                resp = client.newCall(Request.Builder().url(url).get().build()).execute()
+            }
+            val body = resp.body?.string() ?: ""
+            resp.close()
+
+            if (resp.isSuccessful && body.isNotEmpty() && body != "null") {
+                val json = JSONObject(body)
+                for (key in json.keys()) {
+                    if (key == myUid) continue
+                    val uObj = json.optJSONObject(key) ?: continue
+                    val uname = uObj.optString("username", "")
+                    if (uname.isBlank()) continue
+
+                    val pStatus = uObj.optString("status", "offline")
+                    val pLastOnline = if (uObj.has("lastOnline")) uObj.optLong("lastOnline") else 0L
+                    val isFresh = if (pLastOnline > 0L) {
+                        val diff = now - pLastOnline
+                        diff in -30_000L..85_000L
+                    } else false
+                    val isOnline = (pStatus == "online" || pStatus == "in_game") && isFresh
+                    val inGameInst = if (isOnline && pStatus == "in_game" && uObj.has("inGameInstance") && !uObj.isNull("inGameInstance")) uObj.optString("inGameInstance") else null
+
+                    val isVerified = uObj.optBoolean("verified", false) || uObj.optBoolean("isVerified", false)
+                    val isPremium = uObj.optBoolean("isPremium", false)
+                    val pPlatform = uObj.optString("platform", "windows")
+                    val isAndroid = uObj.optBoolean("isAndroid", pPlatform.equals("android", ignoreCase = true))
+
+                    val profile = NuxUserProfile(
+                        uid = key,
+                        username = uname,
+                        photoURL = uObj.optString("photoURL", ""),
+                        status = if (isOnline) pStatus else "offline",
+                        lastOnline = if (pLastOnline > 0L) pLastOnline else null,
+                        platform = pPlatform,
+                        isAndroid = isAndroid,
+                        isVerified = isVerified,
+                        isPremium = isPremium,
+                        inGameInstance = inGameInst
+                    )
+                    processedUids.add(key)
+                    if (isOnline) {
+                        onlineCandidates.add(profile)
+                    } else {
+                        otherCandidates.add(profile)
+                    }
+                }
+            }
+
+            // 2. Fallback check global/auth_registry jika kandidat online masih sedikit
+            if (onlineCandidates.size < maxLimit) {
+                try {
+                    val authRegUrl = "$RTDB_BASE/global/auth_registry.json"
+                    val regResp = client.newCall(Request.Builder().url(authRegUrl).get().build()).execute()
+                    val regBody = regResp.body?.string() ?: ""
+                    regResp.close()
+                    if (regResp.isSuccessful && regBody.isNotEmpty() && regBody != "null") {
+                        val regJson = JSONObject(regBody)
+                        for (key in regJson.keys()) {
+                            if (key == myUid || processedUids.contains(key)) continue
+                            val uObj = regJson.optJSONObject(key) ?: continue
+                            val uname = uObj.optString("username", "")
+                            if (uname.isBlank()) continue
+
+                            val pStatus = uObj.optString("status", "offline")
+                            val isOnline = pStatus == "online" || pStatus == "in_game"
+                            val profile = NuxUserProfile(
+                                uid = key,
+                                username = uname,
+                                photoURL = uObj.optString("photoURL", ""),
+                                status = if (isOnline) pStatus else "offline",
+                                platform = uObj.optString("platform", "android"),
+                                isAndroid = true,
+                                isVerified = uObj.optBoolean("isActivated", false),
+                                isPremium = false
+                            )
+                            processedUids.add(key)
+                            if (isOnline) {
+                                onlineCandidates.add(profile)
+                            } else {
+                                otherCandidates.add(profile)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // Aturan: Tampilkan sampai 50 user yang sedang online (jika < 50 tampilkan semua yang online)
+            // Hasil selalu di-acak (shuffled) agar fresh setiap kali dibuka
+            val finalResult = if (onlineCandidates.isNotEmpty()) {
+                onlineCandidates.shuffled().take(maxLimit)
+            } else {
+                otherCandidates.shuffled().take(maxLimit)
+            }
+
+            _onlineRecommendations.value = finalResult
+        } catch (e: Exception) {
+            Log.w(TAG, "fetchOnlineRecommendations error", e)
+        } finally {
+            _isLoadingRecommendations.value = false
+        }
+    }
+
+    fun shuffleCurrentRecommendations() {
+        if (_onlineRecommendations.value.isNotEmpty()) {
+            _onlineRecommendations.value = _onlineRecommendations.value.shuffled()
         }
     }
 
@@ -849,7 +1036,7 @@ object NuxSocialManager {
         replyTo: NuxChatReply? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val user = getCurrentUser() ?: return@withContext Result.failure(Exception("Belum login"))
-        val friend = _activeChatFriend.value ?: return@withContext Result.failure(Exception("Ruang obrolan belum terbuka"))
+        val friend = _activeChatFriend.value ?: return@withContext Result.failure(Exception("Chat room is not open"))
         val token = getAuthToken()
         val chatId = if (user.uid < friend.uid) "${user.uid}_${friend.uid}" else "${friend.uid}_${user.uid}"
 
@@ -859,7 +1046,7 @@ object NuxSocialManager {
             if (uploadRes.isSuccess) {
                 uploadedUrl = uploadRes.getOrNull()
             } else {
-                return@withContext Result.failure(uploadRes.exceptionOrNull() ?: Exception("Gagal mengunggah gambar"))
+                return@withContext Result.failure(uploadRes.exceptionOrNull() ?: Exception("Failed to upload image"))
             }
         }
 
@@ -910,7 +1097,7 @@ object NuxSocialManager {
             resp.close()
 
             if (!isSuccess) {
-                return@withContext Result.failure(Exception("Gagal mengirim pesan (HTTP $code)"))
+                return@withContext Result.failure(Exception("Failed to send message (HTTP $code)"))
             }
 
             // Dapatkan unreadCount saat ini di pihak teman
@@ -975,10 +1162,11 @@ object NuxSocialManager {
             // Primary: NuxConfig.UPLOAD_IMAGE_URL
             val uploadUrl = NuxConfig.UPLOAD_IMAGE_URL
             if (uploadUrl.isNotBlank()) {
-                val req = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url(uploadUrl)
                     .post(multipart)
-                    .build()
+                NuxConfig.applyAuthHeaders(reqBuilder)
+                val req = reqBuilder.build()
 
                 val resp = client.newCall(req).execute()
                 val body = resp.body?.string() ?: ""
@@ -1017,7 +1205,7 @@ object NuxSocialManager {
             }
         } catch (_: Exception) {}
 
-        Result.failure(Exception("Gagal mengunggah lampiran gambar."))
+        Result.failure(Exception("Failed to upload image attachment."))
     }
 
     // =========================================================
@@ -1146,7 +1334,7 @@ object NuxSocialManager {
             token = getAuthToken(forceRefresh = true)
         }
         if (token.isNullOrBlank()) {
-            return@withContext Result.failure(Exception("Sesi login berakhir. Harap login kembali."))
+            return@withContext Result.failure(Exception("Session expired. Please log in again."))
         }
 
         val now = System.currentTimeMillis()
@@ -1230,7 +1418,7 @@ object NuxSocialManager {
                 fetchVoiceRooms()
                 Result.success(newRoom)
             } else {
-                Result.failure(Exception("Gagal membuat room ($code)"))
+                Result.failure(Exception("Failed to create room ($code)"))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -1246,7 +1434,7 @@ object NuxSocialManager {
         }
 
         if (room.isFull && !room.participants.containsKey(user.uid)) {
-            return@withContext Result.failure(Exception("Voice room sudah penuh!"))
+            return@withContext Result.failure(Exception("Voice room is already full!"))
         }
 
         try {
@@ -1282,7 +1470,7 @@ object NuxSocialManager {
             resp.close()
 
             if (!isSuccess) {
-                return@withContext Result.failure(Exception("Gagal bergabung ke room ($code)"))
+                return@withContext Result.failure(Exception("Failed to join room ($code)"))
             }
 
             joinVoiceRoomInternal(room)
@@ -1420,7 +1608,7 @@ object NuxSocialManager {
 
     suspend fun sendVoiceRoomMessage(text: String): Result<Unit> = withContext(Dispatchers.IO) {
         val user = getCurrentUser() ?: return@withContext Result.failure(Exception("Belum login"))
-        val room = _activeVoiceRoom.value ?: return@withContext Result.failure(Exception("Tidak dalam voice room"))
+        val room = _activeVoiceRoom.value ?: return@withContext Result.failure(Exception("Not in a voice room"))
         var token = getAuthToken()
 
         val payload = JSONObject().apply {
@@ -1456,7 +1644,7 @@ object NuxSocialManager {
             resp.close()
 
             if (!isSuccess) {
-                return@withContext Result.failure(Exception("Gagal mengirim pesan room (HTTP $code)"))
+                return@withContext Result.failure(Exception("Failed to send room message (HTTP $code)"))
             }
 
             fetchVoiceRoomMessages(room.id)

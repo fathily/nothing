@@ -16,12 +16,10 @@ data class LauncherSettings(
     val captureSensitivity: Int = 125, // 50% - 300% (Camera look speed)
     val mouseSizeDp: Int = 24, // 16 - 48 dp
     val hideMouseInClickMode: Boolean = true,
+    val physicalMouseMode: Boolean = true, // Auto-hide virtual cursor & enable system cursor when physical mouse is used
 
     // Graphics & Performance
-    val resolutionRatio: Int = 100, // Legacy/native render scaling: 50% - 125%
-    val gameResolutionMode: String = "NATIVE", // NATIVE, 1920x1080, 4:3, MCSX, CUSTOM
-    val customResolutionWidth: Int = 1280,
-    val customResolutionHeight: Int = 720,
+    val resolutionRatio: Int = 100, // 50% - 125%
     val autoOptimizeMinecraft: Boolean = true,
     val sustainedPerformanceMode: Boolean = false,
     val selectedRenderer: String = "auto", // "auto", "krypton", "mobileglues", "gl4es", "zink", "freedreno", "virgl", "panfrost"
@@ -35,8 +33,17 @@ data class LauncherSettings(
     val heroAnimationVideoPath: String = "",
     val heroAnimationRotation: Int = 0, // 0, 90, 180, 270
 
-    // AI Crash Analytics
-    val aiAutoAnalyze: Boolean = true,
+    // AI Crash Analytics (OpenRouter AI)
+    val aiAutoAnalyze: Boolean = false,
     val aiApiKey: String = "",
-    val aiModel: String = ""
+    val aiModel: String = "",
+
+    // VIP Screen Recorder
+    val recorderResolution: String = "720p", // "720p", "1080p", "native"
+    val recorderFps: Int = 60, // 30, 60
+    val recorderBitrateMbps: Int = 8, // 6, 8, 12, 16
+    val recorderAudioEnabled: Boolean = true,
+
+    // Language / Localization
+    val language: String = "id-ID"
 )

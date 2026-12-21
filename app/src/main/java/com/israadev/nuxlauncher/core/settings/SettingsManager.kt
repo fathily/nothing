@@ -8,16 +8,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 object SettingsManager {
     private val gson = Gson()
-    // Settings changes can happen rapidly while dragging sliders/text fields.
-    // Keep disk I/O off the UI thread so Compose stays responsive on low-end phones.
-    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val _settings = MutableStateFlow(LauncherSettings())
     val settings: StateFlow<LauncherSettings> = _settings.asStateFlow()
 
@@ -32,7 +25,29 @@ object SettingsManager {
                 val json = file.readText()
                 val loaded = gson.fromJson(json, LauncherSettings::class.java)
                 if (loaded != null) {
-                    _settings.value = loaded
+                    val prefs = context.getSharedPreferences("nux_settings_mig", Context.MODE_PRIVATE)
+                    val migratedAutoAnalyze = prefs.getBoolean("migrated_ai_auto_analyze_default_off", false)
+                    val isDeprecatedModel = loaded.aiModel.contains("qwen3.8-27b", ignoreCase = true) ||
+                                            loaded.aiModel.contains("nemotron-3-ultra-550b", ignoreCase = true)
+
+                    var finalSettings = loaded
+                    var needsSave = false
+
+                    if (!migratedAutoAnalyze) {
+                        prefs.edit().putBoolean("migrated_ai_auto_analyze_default_off", true).apply()
+                        finalSettings = finalSettings.copy(aiAutoAnalyze = false)
+                        needsSave = true
+                    }
+
+                    if (isDeprecatedModel || finalSettings.aiModel.isBlank()) {
+                        finalSettings = finalSettings.copy(aiModel = com.israadev.nuxlauncher.core.crash.AICrashAnalyzer.DEFAULT_MODEL)
+                        needsSave = true
+                    }
+
+                    _settings.value = finalSettings
+                    if (needsSave) {
+                        save(context)
+                    }
                     return
                 }
             } catch (e: Exception) {
@@ -56,7 +71,7 @@ object SettingsManager {
 
     fun updateSettings(context: Context, newSettings: LauncherSettings) {
         _settings.value = newSettings
-        saveAsync(context)
+        save(context)
     }
 
     fun resetToDefaults(context: Context) {
@@ -69,12 +84,6 @@ object SettingsManager {
         val defaultSettings = LauncherSettings(ramMb = defaultRam)
         _settings.value = defaultSettings
         save(context)
-    }
-
-    private fun saveAsync(context: Context) {
-        saveScope.launch {
-            save(context)
-        }
     }
 
     private fun save(context: Context) {

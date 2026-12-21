@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.google.gson.Gson
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,6 +19,30 @@ import java.util.concurrent.TimeUnit
 import com.israadev.nuxlauncher.core.account.AccountManager
 import com.israadev.nuxlauncher.core.network.NuxConfig
 
+private fun JsonElement?.asStringOrNull(): String? {
+    return if (this != null && !this.isJsonNull) {
+        try { this.asString } catch (_: Exception) { null }
+    } else null
+}
+
+private fun JsonElement?.asLongOrNull(): Long? {
+    return if (this != null && !this.isJsonNull) {
+        try { this.asLong } catch (_: Exception) { null }
+    } else null
+}
+
+private fun JsonElement?.asBooleanOrDefault(default: Boolean = false): Boolean {
+    return if (this != null && !this.isJsonNull) {
+        try { this.asBoolean } catch (_: Exception) { default }
+    } else default
+}
+
+private fun JsonElement?.asIntOrDefault(default: Int = 0): Int {
+    return if (this != null && !this.isJsonNull) {
+        try { this.asInt } catch (_: Exception) { default }
+    } else default
+}
+
 data class AuthUser(
     val uid: String = "",
     val email: String = "",
@@ -27,6 +52,8 @@ data class AuthUser(
     val isActivated: Boolean = false,
     val tier: String = "unactivated",
     val activatedAt: Long? = null,
+    val expiresAt: String? = null,
+    val redeemedKey: String? = null,
     val idToken: String = "",
     val refreshToken: String = ""
 )
@@ -49,7 +76,24 @@ data class ActivateResult(
     val success: Boolean,
     val isActivated: Boolean,
     val tier: String = "lifetime",
+    val expiresAt: String = "lifetime",
     val message: String = ""
+)
+
+data class SubscriptionInfo(
+    val isActivated: Boolean = false,
+    val tier: String = "unactivated",
+    val activatedAt: Long? = null,
+    val expiresAt: String? = null,
+    val redeemedKey: String? = null
+)
+
+data class AiQuotaInfo(
+    val date: String = "",
+    val usedCount: Int = 0,
+    val remainingQuota: Int = 5,
+    val dailyLimit: Int = 5,
+    val isUnlimited: Boolean = false
 )
 
 object AuthService {
@@ -83,6 +127,7 @@ object AuthService {
                 if (!bearerToken.isNullOrBlank()) {
                     reqBuilder.addHeader("Authorization", "Bearer $bearerToken")
                 }
+                NuxConfig.applyAuthHeaders(reqBuilder, includeBearerIfEmpty = bearerToken.isNullOrBlank())
                 val request = reqBuilder.build()
 
                 val response = client.newCall(request).execute()
@@ -92,18 +137,17 @@ object AuthService {
                 try {
                     val errorJson = gson.fromJson(responseBody, JsonObject::class.java)
                     if (errorJson != null) {
-                        if (errorJson.has("remainingSeconds")) {
-                            val remSec = errorJson.get("remainingSeconds").asInt
-                            if (remSec > 0) {
-                                OtpCooldownManager.markOtpSent(null, remSec)
-                            }
+                        val remSec = errorJson.get("remainingSeconds").asIntOrDefault(0)
+                        if (remSec > 0) {
+                            OtpCooldownManager.markOtpSent(null, remSec)
                         }
-                        if (errorJson.has("error")) {
-                            val msg = errorJson.get("error").asString
-                            return@withContext Result.failure(Exception(msg))
+                        val errorStr = errorJson.get("error").asStringOrNull()
+                        if (!errorStr.isNullOrBlank()) {
+                            return@withContext Result.failure(Exception(errorStr))
                         }
-                        if (errorJson.has("success") && !errorJson.get("success").asBoolean) {
-                            val msg = if (errorJson.has("message")) errorJson.get("message").asString else "Permintaan ditolak oleh server."
+                        val isSuccess = errorJson.get("success").asBooleanOrDefault(true)
+                        if (!isSuccess) {
+                            val msg = errorJson.get("message").asStringOrNull() ?: "Request rejected by server."
                             return@withContext Result.failure(Exception(msg))
                         }
                     }
@@ -116,7 +160,7 @@ object AuthService {
                 // Tangani kode error gateway Cloudflare (502, 503, 504, 520, 521, 522, 524, 530)
                 if (response.code in listOf(502, 503, 504, 520, 521, 522, 524, 530)) {
                     return@withContext Result.failure(
-                        Exception("Server sedang sibuk atau mengalami kendala gateway (kode: ${response.code}). Harap coba beberapa saat lagi.")
+                        Exception("Server is busy or experiencing gateway issues (code: ${response.code}). Please try again shortly.")
                     )
                 }
 
@@ -125,14 +169,124 @@ object AuthService {
                 lastError = Exception(
                     when (e) {
                         is java.net.SocketTimeoutException -> "Koneksi ke server timeout. Periksa koneksi internet kamu dan coba lagi."
-                        is java.net.UnknownHostException -> "Tidak dapat menemukan server autentikasi. Pastikan HP terhubung ke internet."
-                        else -> e.message ?: "Gagal terhubung ke server autentikasi"
+                        is java.net.UnknownHostException -> "Cannot connect to authentication server. Please check your internet connection."
+                        else -> e.message ?: "Failed to connect to authentication server"
                     }
                 )
             }
         }
 
-        Result.failure(lastError ?: Exception("Gagal menghubungi server autentikasi"))
+        Result.failure(lastError ?: Exception("Failed to reach authentication server"))
+    }
+
+    /**
+     * Panggilan synchronous / blocking cepat (dengan timeout pendek) untuk memastikan
+     * presence status (seperti offline / online) sempat terkirim sebelum process di-kill.
+     */
+    fun postApiSync(endpoint: String, jsonBody: String, timeoutSec: Long = 2): Result<String> {
+        if (CANDIDATE_BASES.isEmpty()) return Result.failure(Exception("No server base"))
+        val quickClient = client.newBuilder()
+            .connectTimeout(timeoutSec, TimeUnit.SECONDS)
+            .readTimeout(timeoutSec, TimeUnit.SECONDS)
+            .writeTimeout(timeoutSec, TimeUnit.SECONDS)
+            .build()
+        for (base in CANDIDATE_BASES) {
+            try {
+                val url = "$base$endpoint"
+                val body = jsonBody.toRequestBody(jsonMediaType)
+                val reqBuilder = Request.Builder().url(url).post(body)
+                NuxConfig.applyAuthHeaders(reqBuilder, includeBearerIfEmpty = true)
+                val response = quickClient.newCall(reqBuilder.build()).execute()
+                val bodyStr = response.body.string()
+                response.close()
+                return Result.success(bodyStr)
+            } catch (_: Exception) {
+                // Coba basis berikutnya
+            }
+        }
+        return Result.failure(Exception("postApiSync failed"))
+    }
+
+    suspend fun getApi(endpoint: String, bearerToken: String? = null): Result<String> = withContext(Dispatchers.IO) {
+        if (CANDIDATE_BASES.isEmpty()) {
+            return@withContext Result.failure(Exception("Server autentikasi belum dikonfigurasi. Pastikan 'nux.server.url' diisi di local.properties."))
+        }
+        var lastError: Exception? = null
+
+        for (base in CANDIDATE_BASES) {
+            try {
+                val url = "$base$endpoint"
+                val reqBuilder = Request.Builder()
+                    .url(url)
+                    .get()
+                if (!bearerToken.isNullOrBlank()) {
+                    reqBuilder.addHeader("Authorization", "Bearer $bearerToken")
+                }
+                NuxConfig.applyAuthHeaders(reqBuilder, includeBearerIfEmpty = bearerToken.isNullOrBlank())
+                val request = reqBuilder.build()
+
+                val response = client.newCall(request).execute()
+                val responseBody = response.body?.string() ?: ""
+
+                try {
+                    val json = gson.fromJson(responseBody, JsonObject::class.java)
+                    if (json != null) {
+                        val errorStr = json.get("error").asStringOrNull()
+                        val isSuccess = json.get("success").asBooleanOrDefault(true)
+                        if (!isSuccess && !errorStr.isNullOrBlank()) {
+                            return@withContext Result.failure(Exception(errorStr))
+                        }
+                    }
+                } catch (_: Exception) {}
+
+                if (response.isSuccessful) {
+                    return@withContext Result.success(responseBody)
+                }
+
+                lastError = Exception("Server merespon kode: ${response.code}")
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+
+        Result.failure(lastError ?: Exception("Failed to reach authentication server"))
+    }
+
+    /**
+     * Mengambil status kuota harian AI analisis log dari database server.
+     */
+    suspend fun fetchAiQuota(uid: String): Result<AiQuotaInfo> {
+        val encodedUid = try { java.net.URLEncoder.encode(uid.trim(), "UTF-8") } catch (_: Exception) { uid.trim() }
+        val endpoint = "/api/auth/android/ai-quota?uid=$encodedUid"
+        return getApi(endpoint).mapCatching { jsonStr ->
+            val obj = gson.fromJson(jsonStr, JsonObject::class.java)
+            AiQuotaInfo(
+                date = obj.get("date").asStringOrNull() ?: "",
+                usedCount = obj.get("usedCount").asIntOrDefault(0),
+                remainingQuota = obj.get("remainingQuota").asIntOrDefault(5),
+                dailyLimit = obj.get("dailyLimit").asIntOrDefault(5),
+                isUnlimited = obj.get("isUnlimited").asBooleanOrDefault(false)
+            )
+        }
+    }
+
+    /**
+     * Mengonsumsi 1 kuota harian AI analisis log di database server.
+     */
+    suspend fun consumeAiQuota(uid: String): Result<AiQuotaInfo> {
+        val payload = JsonObject().apply {
+            addProperty("uid", uid.trim())
+        }
+        return postApi("/api/auth/android/ai-quota", payload.toString()).mapCatching { jsonStr ->
+            val obj = gson.fromJson(jsonStr, JsonObject::class.java)
+            AiQuotaInfo(
+                date = obj.get("date").asStringOrNull() ?: "",
+                usedCount = obj.get("usedCount").asIntOrDefault(0),
+                remainingQuota = obj.get("remainingQuota").asIntOrDefault(4),
+                dailyLimit = obj.get("dailyLimit").asIntOrDefault(5),
+                isUnlimited = obj.get("isUnlimited").asBooleanOrDefault(false)
+            )
+        }
     }
 
     /**
@@ -147,7 +301,7 @@ object AuthService {
         val result = postApi("/api/auth/send-otp", payload.toString())
         return result.mapCatching { json ->
             val obj = gson.fromJson(json, JsonObject::class.java)
-            obj.get("message")?.asString ?: "Kode verifikasi 6-digit telah dikirim ke email kamu."
+            obj.get("message").asStringOrNull() ?: "Kode verifikasi 6-digit telah dikirim ke email kamu."
         }
     }
 
@@ -168,20 +322,21 @@ object AuthService {
         val result = postApi("/api/auth/android/register", payload.toString())
         return result.mapCatching { json ->
             val obj = gson.fromJson(json, JsonObject::class.java)
-            val userObj = obj.getAsJsonObject("user")
+            val userObj = if (obj.has("user") && obj.get("user")?.isJsonObject == true) obj.getAsJsonObject("user") else null
+            val isActivated = obj.get("isActivated").asBooleanOrDefault(false)
             val user = AuthUser(
-                uid = userObj?.get("uid")?.asString ?: "",
-                email = userObj?.get("email")?.asString ?: email,
-                username = userObj?.get("username")?.asString ?: username,
-                photoURL = userObj?.get("photoURL")?.asString ?: "",
+                uid = userObj?.get("uid").asStringOrNull() ?: "",
+                email = userObj?.get("email").asStringOrNull() ?: email,
+                username = userObj?.get("username").asStringOrNull() ?: username,
+                photoURL = userObj?.get("photoURL").asStringOrNull() ?: "",
                 platform = "android",
-                isActivated = obj.get("isActivated")?.asBoolean ?: false
+                isActivated = isActivated
             )
             RegisterResult(
-                success = obj.get("success")?.asBoolean ?: true,
+                success = obj.get("success").asBooleanOrDefault(true),
                 isActivated = user.isActivated,
                 user = user,
-                message = obj.get("message")?.asString
+                message = obj.get("message").asStringOrNull()
             )
         }
     }
@@ -198,26 +353,29 @@ object AuthService {
         val result = postApi("/api/auth/android/login", payload.toString())
         return result.mapCatching { json ->
             val obj = gson.fromJson(json, JsonObject::class.java)
-            val isActivated = obj.get("isActivated")?.asBoolean ?: false
-            val userObj = obj.getAsJsonObject("user")
-            val idToken = obj.get("idToken")?.asString ?: ""
-            val refreshToken = obj.get("refreshToken")?.asString ?: ""
+            val isActivated = obj.get("isActivated").asBooleanOrDefault(false)
+            val userObj = if (obj.has("user") && obj.get("user")?.isJsonObject == true) obj.getAsJsonObject("user") else null
+            val idToken = obj.get("idToken").asStringOrNull() ?: ""
+            val refreshToken = obj.get("refreshToken").asStringOrNull() ?: ""
             val user = AuthUser(
-                uid = userObj?.get("uid")?.asString ?: "",
-                email = userObj?.get("email")?.asString ?: email,
-                username = userObj?.get("username")?.asString ?: email.substringBefore("@"),
-                photoURL = userObj?.get("photoURL")?.asString ?: "",
+                uid = userObj?.get("uid").asStringOrNull() ?: "",
+                email = userObj?.get("email").asStringOrNull() ?: email,
+                username = userObj?.get("username").asStringOrNull() ?: email.substringBefore("@"),
+                photoURL = userObj?.get("photoURL").asStringOrNull() ?: "",
                 platform = "android",
                 isActivated = isActivated,
-                tier = userObj?.get("tier")?.asString ?: "unactivated",
+                tier = userObj?.get("tier").asStringOrNull() ?: "unactivated",
+                activatedAt = userObj?.get("activatedAt").asLongOrNull(),
+                expiresAt = userObj?.get("expiresAt").asStringOrNull(),
+                redeemedKey = userObj?.get("redeemedKey").asStringOrNull(),
                 idToken = idToken,
                 refreshToken = refreshToken
             )
             LoginResult(
-                success = obj.get("success")?.asBoolean ?: true,
+                success = obj.get("success").asBooleanOrDefault(true),
                 isActivated = isActivated,
                 user = user,
-                message = obj.get("message")?.asString
+                message = obj.get("message").asStringOrNull()
             )
         }
     }
@@ -296,27 +454,26 @@ object AuthService {
             onSuccess = { json ->
                 try {
                     val obj = gson.fromJson(json, JsonObject::class.java)
-                    val isSuccess = obj.get("success")?.asBoolean ?: false
-                    val isActivated = obj.get("isActivated")?.asBoolean ?: false
-                    val errorMsg = when {
-                        obj.has("error") -> obj.get("error").asString
-                        obj.has("message") && !isSuccess -> obj.get("message").asString
-                        else -> null
-                    }
+                    val isSuccess = obj.get("success").asBooleanOrDefault(false)
+                    val isActivated = obj.get("isActivated").asBooleanOrDefault(false)
+                    val errorMsg = obj.get("error").asStringOrNull()
+                        ?: if (!isSuccess) obj.get("message").asStringOrNull() else null
 
                     if (!isSuccess || !isActivated || errorMsg != null) {
                         return@withContext Result.failure(
-                            Exception(errorMsg ?: "Key lisensi tidak valid atau sudah digunakan oleh akun lain.")
+                            Exception(errorMsg ?: "License key is invalid or already registered to another account.")
                         )
                     }
 
-                    val tier = obj.get("tier")?.asString ?: "lifetime"
-                    val msg = obj.get("message")?.asString ?: "Aktivasi berhasil!"
+                    val tier = obj.get("tier").asStringOrNull() ?: "lifetime"
+                    val expiresAt = obj.get("expiresAt").asStringOrNull() ?: "lifetime"
+                    val msg = obj.get("message").asStringOrNull() ?: "Activation successful!"
                     Result.success(
                         ActivateResult(
                             success = true,
                             isActivated = true,
                             tier = tier,
+                            expiresAt = expiresAt,
                             message = msg
                         )
                     )
@@ -331,6 +488,48 @@ object AuthService {
     }
 
     /**
+     * Dapatkan rincian paket langganan aktif dari Firebase Realtime Database
+     */
+    suspend fun fetchSubscriptionInfo(uid: String, idToken: String? = null): SubscriptionInfo? = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) return@withContext null
+        try {
+            val url = if (!idToken.isNullOrBlank()) {
+                "$RTDB_BASE/android/users/$uid/subscription.json?auth=$idToken"
+            } else {
+                "$RTDB_BASE/android/users/$uid/subscription.json"
+            }
+            val req = Request.Builder().url(url).get().build()
+            val resp = client.newCall(req).execute()
+            val body = resp.body?.string() ?: ""
+            if (resp.isSuccessful && body.isNotBlank() && body != "null") {
+                val obj = gson.fromJson(body, JsonObject::class.java)
+                val isActivated = obj.get("isActivated")?.asBoolean ?: false
+                val tier = obj.get("tier")?.asString ?: "unactivated"
+                val activatedAt = if (obj.has("activatedAt") && !obj.get("activatedAt").isJsonNull) {
+                    obj.get("activatedAt").asLong
+                } else null
+                val expiresAt = if (obj.has("expiresAt") && !obj.get("expiresAt").isJsonNull) {
+                    obj.get("expiresAt").asString
+                } else null
+                val redeemedKey = if (obj.has("redeemedKey") && !obj.get("redeemedKey").isJsonNull) {
+                    obj.get("redeemedKey").asString
+                } else null
+
+                return@withContext SubscriptionInfo(
+                    isActivated = isActivated,
+                    tier = tier,
+                    activatedAt = activatedAt,
+                    expiresAt = expiresAt,
+                    redeemedKey = redeemedKey
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        null
+    }
+
+    /**
      * 5. Kirim Link Reset Password Menggunakan Layanan Email Bawaan Firebase
      */
     suspend fun sendPasswordResetEmail(email: String): Result<String> {
@@ -342,7 +541,7 @@ object AuthService {
         return result.mapCatching { json ->
             val obj = gson.fromJson(json, JsonObject::class.java)
             obj.get("message")?.asString
-                ?: "Link reset kata sandi telah dikirim oleh Firebase ke email kamu. Silakan periksa Inbox atau folder SPAM kamu."
+                ?: "Password reset link has been sent to your email. Please check your Inbox or SPAM folder."
         }
     }
 
@@ -415,7 +614,7 @@ object AuthService {
                 } else {
                     null
                 }
-            } ?: return@withContext Result.failure(Exception("Gagal membaca file gambar dari galeri"))
+            } ?: return@withContext Result.failure(Exception("Failed to read image file from gallery"))
 
             val requestBody = bytes.toRequestBody("image/jpeg".toMediaType())
 
@@ -428,35 +627,30 @@ object AuthService {
                         .addFormDataPart("image", "avatar_${System.currentTimeMillis()}.jpg", requestBody)
                         .build()
 
-                    val req = Request.Builder()
+                    val reqBuilder = Request.Builder()
                         .url(uploadServerUrl)
                         .post(multipartBody)
-                        .build()
+                    NuxConfig.applyAuthHeaders(reqBuilder)
+                    val req = reqBuilder.build()
 
-                    val resp = client.newCall(req).execute()
-                    val respStr = resp.body?.string() ?: ""
-                    if (resp.isSuccessful) {
-                        val json = gson.fromJson(respStr, JsonObject::class.java)
-                        val url = json?.get("url")?.asString
-                        if (!url.isNullOrEmpty()) {
-                            return@withContext Result.success(url)
-                        }
-                    } else {
-                        try {
+                    client.newCall(req).execute().use { resp ->
+                        val respStr = resp.body?.string() ?: ""
+                        if (resp.isSuccessful) {
                             val json = gson.fromJson(respStr, JsonObject::class.java)
-                            val err = json?.get("error")?.asString
-                            if (!err.isNullOrEmpty()) {
-                                return@withContext Result.failure(Exception("Gagal upload: $err"))
+                            val url = json?.get("url")?.asString
+                            if (!url.isNullOrEmpty()) {
+                                return@withContext Result.success(url)
                             }
-                        } catch (_: Exception) {}
-                        return@withContext Result.failure(Exception("Server upload merespon error: ${resp.code}"))
+                        } else {
+                            android.util.Log.w("AuthService", "Server upload returned ${resp.code}: $respStr, falling back to ImgBB")
+                        }
                     }
                 } catch (e: Exception) {
-                    // Fallback darurat ke ImgBB jika server utama mengalami timeout/down
+                    android.util.Log.w("AuthService", "Server upload failed: ${e.message}, falling back to ImgBB")
                 }
             }
 
-            // Fallback darurat ke ImgBB jika server utama tidak aktif atau gagal
+            // Fallback darurat ke ImgBB jika server utama tidak aktif, menolak akses (401), atau gagal
             try {
                 val imgbbBody = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
@@ -468,21 +662,24 @@ object AuthService {
                     .post(imgbbBody)
                     .build()
 
-                val imgbbResp = client.newCall(imgbbReq).execute()
-                val imgbbStr = imgbbResp.body?.string() ?: ""
-                if (imgbbResp.isSuccessful) {
-                    val json = gson.fromJson(imgbbStr, JsonObject::class.java)
-                    val dataObj = json?.getAsJsonObject("data")
-                    val url = dataObj?.get("url")?.asString ?: dataObj?.get("display_url")?.asString
-                    if (!url.isNullOrEmpty()) {
-                        return@withContext Result.success(url)
+                client.newCall(imgbbReq).execute().use { imgbbResp ->
+                    val imgbbStr = imgbbResp.body?.string() ?: ""
+                    if (imgbbResp.isSuccessful) {
+                        val json = gson.fromJson(imgbbStr, JsonObject::class.java)
+                        val dataObj = json?.getAsJsonObject("data")
+                        val url = dataObj?.get("url")?.asString ?: dataObj?.get("display_url")?.asString
+                        if (!url.isNullOrEmpty()) {
+                            return@withContext Result.success(url)
+                        }
+                    } else {
+                        android.util.Log.w("AuthService", "ImgBB returned ${imgbbResp.code}: $imgbbStr")
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                android.util.Log.w("AuthService", "ImgBB upload error: ${e.message}")
+            }
 
-            return@withContext Result.failure(Exception("Gagal mengunggah foto profil. Silakan periksa koneksi internet."))
-
-            Result.failure(Exception("Gagal mengunggah foto profil. Silakan periksa koneksi internet."))
+            return@withContext Result.failure(Exception("Failed to upload profile picture. Please check your internet connection."))
         } catch (e: Exception) {
             Result.failure(e)
         }

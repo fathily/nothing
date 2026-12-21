@@ -1,5 +1,9 @@
 package com.israadev.nuxlauncher.ui.screens
 
+import com.israadev.nuxlauncher.core.lang.tr
+import com.israadev.nuxlauncher.core.lang.trStr
+import com.israadev.nuxlauncher.core.lang.NuxLanguageManager
+
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -36,11 +40,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.israadev.nuxlauncher.core.controls.ControlLayoutManager
 import com.israadev.nuxlauncher.core.controls.KeycodeCatalog
 import com.israadev.nuxlauncher.core.controls.models.CustomControlButton
-import com.israadev.nuxlauncher.core.settings.SettingsManager
 import com.israadev.nuxlauncher.ui.components.NuxBadge
 import com.israadev.nuxlauncher.ui.components.NuxButton
 import com.israadev.nuxlauncher.ui.components.NuxCard
@@ -52,175 +54,14 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.KeyboardPickerKeyButton(
-    label: String,
-    key: com.israadev.nuxlauncher.core.controls.KeyOption?,
-    onKeySelected: (com.israadev.nuxlauncher.core.controls.KeyOption) -> Unit,
-    weight: Float = 1f,
-    height: androidx.compose.ui.unit.Dp = 34.dp
-) {
-    Box(
-        Modifier
-            .weight(weight)
-            .height(height)
-            .clip(RoundedCornerShape(5.dp))
-            .background(Color(0xFF363636))
-            .border(1.dp, Color(0xFF494949), RoundedCornerShape(5.dp))
-            .clickable(enabled = key != null) { key?.let(onKeySelected) },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = Color.White, fontSize = if (label.length > 6) 7.sp else 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-    }
-}
-
-@Composable
-private fun KeyboardInputPickerDialog(
-    onDismiss: () -> Unit,
-    onKeySelected: (com.israadev.nuxlauncher.core.controls.KeyOption) -> Unit
-) {
-    fun option(label: String): com.israadev.nuxlauncher.core.controls.KeyOption? {
-        val query = when (label) {
-            "ESC" -> "ESCAPE"
-            "CTRL" -> "LEFT CONTROL"
-            "ALT" -> "LEFT ALT"
-            "SHIFT" -> "LEFT SHIFT"
-            "[" -> "KURUNG BUKA"
-            "]" -> "KURUNG TUTUP"
-            "\\" -> "BACKSLASH"
-            ";" -> "SEMICOLON"
-            "'" -> "APOSTROPHE"
-            "," -> "COMMA"
-            "." -> "PERIOD"
-            "/" -> "SLASH"
-            "-" -> "MINUS"
-            "=" -> "EQUAL"
-            "ARROW UP" -> "Panah Atas"
-            "ARROW DOWN" -> "Panah Bawah"
-            "ARROW LEFT" -> "Panah Kiri"
-            "ARROW RIGHT" -> "Panah Kanan"
-            else -> label
-        }
-        return KeycodeCatalog.ALL_KEYS.firstOrNull {
-            !it.isMouseButton && !it.isScroll &&
-                (it.displayName.equals(query, true) ||
-                 it.displayName.startsWith("$query ", true) ||
-                 it.displayName.startsWith("$query (", true))
-        }
-    }
-
-    fun mouseOption(label: String) =
-        KeycodeCatalog.ALL_KEYS.firstOrNull { it.displayName.equals(label, true) }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = true)
-    ) {
-        NuxCard(
-            Modifier.fillMaxWidth(0.97f).fillMaxHeight(0.94f),
-            backgroundColor = Color(0xFF222222),
-            shadowOffset = 8.dp,
-            cornerRadius = 10.dp
-        ) {
-            Column(
-                Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Text("×", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onDismiss))
-                }
-                Column(
-                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("ESC","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12").forEach {
-                            KeyboardPickerKeyButton(it, option(it), onKeySelected)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("1","2","3","4","5","6","7","8","9","0").forEach {
-                            KeyboardPickerKeyButton(it, option(it), onKeySelected)
-                        }
-                        KeyboardPickerKeyButton("-", option("-"), onKeySelected)
-                        KeyboardPickerKeyButton("=", option("="), onKeySelected)
-                        KeyboardPickerKeyButton("BACKSPACE", option("BACKSPACE"), onKeySelected, weight = 1.8f)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        KeyboardPickerKeyButton("TAB", option("TAB"), onKeySelected, weight = 1.35f)
-                        listOf("Q","W","E","R","T","Y","U","I","O","P").forEach {
-                            KeyboardPickerKeyButton(it, option(it), onKeySelected)
-                        }
-                        KeyboardPickerKeyButton("[", option("["), onKeySelected)
-                        KeyboardPickerKeyButton("]", option("]"), onKeySelected)
-                        KeyboardPickerKeyButton("\\", option("\\"), onKeySelected)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        KeyboardPickerKeyButton("CAPS LOCK", option("CAPS LOCK"), onKeySelected, weight = 1.6f)
-                        listOf("A","S","D","F","G","H","J","K","L").forEach {
-                            KeyboardPickerKeyButton(it, option(it), onKeySelected)
-                        }
-                        KeyboardPickerKeyButton(";", option(";"), onKeySelected)
-                        KeyboardPickerKeyButton("'", option("'"), onKeySelected)
-                        KeyboardPickerKeyButton("ENTER", option("ENTER"), onKeySelected, weight = 1.5f)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        KeyboardPickerKeyButton("SHIFT", option("SHIFT"), onKeySelected, weight = 1.8f)
-                        listOf("Z","X","C","V","B","N","M").forEach {
-                            KeyboardPickerKeyButton(it, option(it), onKeySelected)
-                        }
-                        KeyboardPickerKeyButton(",", option(","), onKeySelected)
-                        KeyboardPickerKeyButton(".", option("."), onKeySelected)
-                        KeyboardPickerKeyButton("/", option("/"), onKeySelected)
-                        KeyboardPickerKeyButton("SHIFT", option("SHIFT"), onKeySelected, weight = 1.8f)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        KeyboardPickerKeyButton("CTRL", option("CTRL"), onKeySelected, weight = 1.2f)
-                        KeyboardPickerKeyButton("ALT", option("ALT"), onKeySelected, weight = 1.2f)
-                        KeyboardPickerKeyButton("SPACE", option("SPACE"), onKeySelected, weight = 5f)
-                        KeyboardPickerKeyButton("ALT", option("ALT"), onKeySelected, weight = 1.2f)
-                        KeyboardPickerKeyButton("CTRL", option("CTRL"), onKeySelected, weight = 1.2f)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("INSERT","HOME","PAGE UP","DELETE","END","PAGE DOWN","ARROW UP","ARROW LEFT","ARROW DOWN","ARROW RIGHT").forEach {
-                            KeyboardPickerKeyButton(it, option(it), onKeySelected, height = 30.dp)
-                        }
-                    }
-                    Text("MOUSE", color = Color(0xFF9A9A9A), fontWeight = FontWeight.Bold, fontSize = 9.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf(
-                            "Mouse Kiri (Attack/Break)" to "Left Click",
-                            "Mouse Kanan (Use/Place)" to "Right Click",
-                            "Mouse Tengah (Pick Block)" to "Middle Click",
-                            "Scroll Wheel (Slide Naik/Turun)" to "Mouse Wheel"
-                        ).forEach { (full, shown) ->
-                            KeyboardPickerKeyButton(shown, mouseOption(full), onKeySelected, height = 34.dp)
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("Keyboard","GUI","Left Click","Right Click","Mouse","Mouse Wheel - Middle Click","Mouse Wheel - Scroll Up","Mouse Wheel - Scroll Down","Main Menu","Unspecified").forEach { label ->
-                        Box(
-                            Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(5.dp))
-                                .background(Color(0xFF303030)).border(1.dp, Color(0xFF444444), RoundedCornerShape(5.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(label, color = Color.White, fontSize = 6.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun CustomGuiEditorScreen(
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isIngame: Boolean = false
 ) {
     val context = LocalContext.current
+    val langVersion by NuxLanguageManager.languageVersion.collectAsState()
     val savedButtons by ControlLayoutManager.buttons.collectAsState()
-    val launcherSettings by SettingsManager.settings.collectAsState()
 
     // Working local copy of buttons for live editing
     var buttonsList by remember { mutableStateOf(savedButtons.ifEmpty { ControlLayoutManager.getDefaultButtons() }) }
@@ -251,28 +92,17 @@ fun CustomGuiEditorScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0E1411))
+            .background(if (isIngame) Color.Black.copy(alpha = 0.40f) else Color(0xFF0E1411))
     ) {
         val screenWidthPx = constraints.maxWidth.toFloat()
         val screenHeightPx = constraints.maxHeight.toFloat()
         val density = LocalDensity.current
-        val renderAspect = when (launcherSettings.gameResolutionMode.uppercase()) {
-            "1920X1080" -> 1920f / 1080f
-            "4:3" -> 4f / 3f
-            "MCSX" -> 1280f / 960f
-            "CUSTOM" -> launcherSettings.customResolutionWidth.coerceAtLeast(1).toFloat() /
-                launcherSettings.customResolutionHeight.coerceAtLeast(1).toFloat()
-            else -> if (screenHeightPx > 0f) screenWidthPx / screenHeightPx else 16f / 9f
-        }
-        val renderWidthPx = minOf(screenWidthPx, screenHeightPx * renderAspect)
-        val renderHeightPx = minOf(screenHeightPx, screenWidthPx / renderAspect)
-        val renderLeftPx = (screenWidthPx - renderWidthPx) / 2f
-        val renderTopPx = (screenHeightPx - renderHeightPx) / 2f
 
-        // 1. Dark Blueprint Dot Grid Canvas (High-Contrast, Sleek Tactical Look)
+        // 1. Blueprint Dot Grid Canvas (Subtle in-game so live game is visible, Tactical Dark in launcher)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val step = 32.dp.toPx()
-            val dotColor = Color(0xFF22362C)
+            val dotColor = if (isIngame) Color.White.copy(alpha = 0.20f) else Color(0xFF22362C)
+            val guideLineColor = if (isIngame) Color.White.copy(alpha = 0.15f) else Color(0xFF22362C).copy(alpha = 0.6f)
             var x = step
             while (x < size.width) {
                 var y = step
@@ -285,13 +115,13 @@ fun CustomGuiEditorScreen(
 
             // Center guide lines
             drawLine(
-                color = Color(0xFF22362C).copy(alpha = 0.6f),
+                color = guideLineColor,
                 start = Offset(size.width / 2f, 0f),
                 end = Offset(size.width / 2f, size.height),
                 strokeWidth = 1.dp.toPx()
             )
             drawLine(
-                color = Color(0xFF22362C).copy(alpha = 0.6f),
+                color = guideLineColor,
                 start = Offset(0f, size.height / 2f),
                 end = Offset(size.width, size.height / 2f),
                 strokeWidth = 1.dp.toPx()
@@ -304,17 +134,12 @@ fun CustomGuiEditorScreen(
             val btnWidthPx = with(density) { btn.widthDp.dp.toPx() }
             val btnHeightPx = with(density) { btn.heightDp.dp.toPx() }
 
-            // Match the game viewport used by GameActivity so editor preview and
-            // live controls share exactly the same normalized coordinate space.
-            val centerX = renderLeftPx + renderWidthPx * (btn.xPercent / 100f)
-            val centerY = renderTopPx + renderHeightPx * (btn.yPercent / 100f)
+            // Convert percentage coordinates to pixel center
+            val centerX = screenWidthPx * (btn.xPercent / 100f)
+            val centerY = screenHeightPx * (btn.yPercent / 100f)
 
-            val minLeft = renderLeftPx
-            val maxLeft = (renderLeftPx + renderWidthPx - btnWidthPx).coerceAtLeast(minLeft)
-            val minTop = renderTopPx
-            val maxTop = (renderTopPx + renderHeightPx - btnHeightPx).coerceAtLeast(minTop)
-            val leftPx = (centerX - btnWidthPx / 2f).coerceIn(minLeft, maxLeft)
-            val topPx = (centerY - btnHeightPx / 2f).coerceIn(minTop, maxTop)
+            val leftPx = (centerX - btnWidthPx / 2f).coerceIn(0f, (screenWidthPx - btnWidthPx).coerceAtLeast(0f))
+            val topPx = (centerY - btnHeightPx / 2f).coerceIn(0f, (screenHeightPx - btnHeightPx).coerceAtLeast(0f))
 
             val leftDp = with(density) { leftPx.toDp() }
             val topDp = with(density) { topPx.toDp() }
@@ -325,7 +150,9 @@ fun CustomGuiEditorScreen(
                 when (btn.systemAction) {
                     "FPS" -> Color(0x800A0E17)
                     "HIDE_GUI" -> Color(0x730A0E17)
-                    "CLOSE" -> Color(0x80EF4444).copy(alpha = 0.35f)
+                    "CLOSE" -> Color(0x80EF4444)
+                    "RECORD" -> Color(0xFFF59E0B).copy(alpha = 0.35f)
+                    "RECORD" -> Color(0x730A0E17)
                     "KEYBOARD" -> Color(0x730A0E17)
                     else -> Color(0x730A0E17)
                 }
@@ -373,20 +200,14 @@ fun CustomGuiEditorScreen(
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 val currentBtn = buttonsList.firstOrNull { it.id == btn.id } ?: return@detectDragGestures
-                                val curCenterX = renderLeftPx + renderWidthPx * (currentBtn.xPercent / 100f)
-                                val curCenterY = renderTopPx + renderHeightPx * (currentBtn.yPercent / 100f)
+                                val curCenterX = screenWidthPx * (currentBtn.xPercent / 100f)
+                                val curCenterY = screenHeightPx * (currentBtn.yPercent / 100f)
 
-                                val newCenterX = (curCenterX + dragAmount.x).coerceIn(
-                                    renderLeftPx + btnWidthPx / 2f,
-                                    renderLeftPx + renderWidthPx - btnWidthPx / 2f
-                                )
-                                val newCenterY = (curCenterY + dragAmount.y).coerceIn(
-                                    renderTopPx + btnHeightPx / 2f,
-                                    renderTopPx + renderHeightPx - btnHeightPx / 2f
-                                )
+                                val newCenterX = (curCenterX + dragAmount.x).coerceIn(btnWidthPx / 2f, screenWidthPx - btnWidthPx / 2f)
+                                val newCenterY = (curCenterY + dragAmount.y).coerceIn(btnHeightPx / 2f, screenHeightPx - btnHeightPx / 2f)
 
-                                val newXPercent = ((newCenterX - renderLeftPx) / renderWidthPx.coerceAtLeast(1f)) * 100f
-                                val newYPercent = ((newCenterY - renderTopPx) / renderHeightPx.coerceAtLeast(1f)) * 100f
+                                val newXPercent = (newCenterX / screenWidthPx) * 100f
+                                val newYPercent = (newCenterY / screenHeightPx) * 100f
 
                                 buttonsList = buttonsList.map {
                                     if (it.id == btn.id) it.copy(xPercent = newXPercent, yPercent = newYPercent) else it
@@ -560,25 +381,36 @@ fun CustomGuiEditorScreen(
         }
 
         // 3. TOP ACTION BAR (Clean & Un-clipped Floating Header)
-        // Top-Left: Kembali Button
+        // Top-Left: Kembali / Selesai In-Game Button
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(16.dp)
-                .background(Color(0xFF161F1A), RoundedCornerShape(8.dp))
-                .border(1.2.dp, Color(0xFF2C3E34), RoundedCornerShape(8.dp))
-                .clickable { onNavigateBack() }
+                .background(if (isIngame) Color(0xFF10B981) else Color(0xFF161F1A), RoundedCornerShape(8.dp))
+                .border(1.2.dp, if (isIngame) Color(0xFF34D399) else Color(0xFF2C3E34), RoundedCornerShape(8.dp))
+                .clickable {
+                    if (isIngame) {
+                        ControlLayoutManager.saveButtons(context, buttonsList)
+                        Toast.makeText(context, "✓ In-game button layout saved!", Toast.LENGTH_SHORT).show()
+                    }
+                    onNavigateBack()
+                }
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Kembali",
-                    tint = Color(0xFFE8F5E9),
+                    imageVector = if (isIngame) Icons.Outlined.Check else Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = if (isIngame) "Done" else "Back",
+                    tint = Color.White,
                     modifier = Modifier.size(13.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
-                Text("KEMBALI", color = Color(0xFFE8F5E9), fontWeight = FontWeight.Black, fontSize = 11.sp)
+                Text(
+                    text = if (isIngame) "DONE" else "BACK",
+                    color = Color.White,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 11.sp
+                )
             }
         }
 
@@ -610,12 +442,12 @@ fun CustomGuiEditorScreen(
                         buttonsList = buttonsList + newBtn
                         selectedButtonId = newBtn.id
                         manualFlipSide = null
-                        Toast.makeText(context, "Tombol baru ditambahkan di tengah layar!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "New button added to center screen!", Toast.LENGTH_SHORT).show()
                     }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("+ TOMBOL", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
+                Text("+ BUTTON", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
             }
 
             // + JOYSTICK
@@ -638,12 +470,21 @@ fun CustomGuiEditorScreen(
                         buttonsList = buttonsList + newJoy
                         selectedButtonId = newJoy.id
                         manualFlipSide = null
-                        Toast.makeText(context, "Joystick WASD ditambahkan!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "WASD Joystick added!", Toast.LENGTH_SHORT).show()
                     }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("🕹 + JOYSTICK", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color(0xFF93C5FD))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(com.israadev.nuxlauncher.R.drawable.ic_joystick),
+                        contentDescription = null,
+                        tint = Color(0xFF93C5FD),
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("+ JOYSTICK", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color(0xFF93C5FD))
+                }
             }
 
             // RESET
@@ -663,12 +504,12 @@ fun CustomGuiEditorScreen(
                     .background(Color(0xFF43A047), RoundedCornerShape(6.dp))
                     .clickable {
                         ControlLayoutManager.saveButtons(context, buttonsList)
-                        Toast.makeText(context, "✓ Layout GUI berhasil disimpan!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "✓ GUI layout saved successfully!", Toast.LENGTH_SHORT).show()
                     }
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("SIMPAN", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                Text("SAVE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 11.sp)
             }
         }
 
@@ -710,13 +551,13 @@ fun CustomGuiEditorScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "PENGATURAN TOMBOL",
+                                    text = "BUTTON SETTINGS",
                                     fontWeight = FontWeight.Black,
                                     fontSize = 13.sp,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "Posisi: ${selectedButton.xPercent.roundToInt()}% x ${selectedButton.yPercent.roundToInt()}%",
+                                    text = "Position: ${selectedButton.xPercent.roundToInt()}% x ${selectedButton.yPercent.roundToInt()}%",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF81C784)
@@ -753,7 +594,7 @@ fun CustomGuiEditorScreen(
                         HorizontalDivider(color = Color(0xFF2C3E34), thickness = 1.dp)
 
                         // 1. Label Name Field
-                        Text("Label Teks Tombol:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                        Text("Button Label Text:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                         if (selectedButton.isSystem) {
                             Box(
                                 modifier = Modifier
@@ -768,7 +609,16 @@ fun CustomGuiEditorScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(selectedButton.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    Text("🔒 Tetap", color = Color(0xFF81C784), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                painter = androidx.compose.ui.res.painterResource(com.israadev.nuxlauncher.R.drawable.ic_lock),
+                                                contentDescription = null,
+                                                tint = Color(0xFF81C784),
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Fixed", color = Color(0xFF81C784), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
                                 }
                             }
                         } else {
@@ -780,7 +630,7 @@ fun CustomGuiEditorScreen(
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
                                 if (selectedButton.name.isEmpty()) {
-                                    Text("Label tombol...", color = Color(0xFF6B8074), fontSize = 13.sp)
+                                    Text("Button label...", color = Color(0xFF6B8074), fontSize = 13.sp)
                                 }
                                 BasicTextField(
                                     value = selectedButton.name,
@@ -796,7 +646,7 @@ fun CustomGuiEditorScreen(
                         }
 
                         if (selectedButton.isJoystick) {
-                            Text("Tipe Kontrol:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                            Text("Control Type:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -805,14 +655,23 @@ fun CustomGuiEditorScreen(
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("🕹 Virtual Analog Joystick (WASD)", color = Color(0xFF69F0AE), fontWeight = FontWeight.Black, fontSize = 11.sp)
-                                    Text("Analog 8-arah halus menggerakkan karakter menggantikan tombol W, A, S, D.", color = Color(0xFFA5D6A7), fontSize = 9.sp)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        painter = androidx.compose.ui.res.painterResource(com.israadev.nuxlauncher.R.drawable.ic_joystick),
+                                        contentDescription = null,
+                                        tint = Color(0xFF69F0AE),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Virtual Analog Joystick (WASD)", color = Color(0xFF69F0AE), fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                }
+                                    Text("Smooth 8-way analog movement replacing W, A, S, D keys.", color = Color(0xFFA5D6A7), fontSize = 9.sp)
                                 }
                             }
 
                             // Diameter Slider
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Ukuran Joystick (Diameter):", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                                Text("Joystick Size (Diameter):", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                                 Text("${selectedButton.widthDp} dp", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF69F0AE))
                             }
                             Slider(
@@ -833,7 +692,7 @@ fun CustomGuiEditorScreen(
 
                             // Opacity Slider
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Transparansi (Opacity):", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                                Text("Transparency (Opacity):", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                                 Text("${(selectedButton.opacity * 100).roundToInt()}%", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF69F0AE))
                             }
                             Slider(
@@ -850,7 +709,7 @@ fun CustomGuiEditorScreen(
                             )
                         } else {
                             // 2. Mapped Keycode / Input
-                            Text("Tombol / Aksi Input:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                            Text("Key / Input Action:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                             if (selectedButton.isSystem) {
                                 Box(
                                     modifier = Modifier
@@ -860,23 +719,24 @@ fun CustomGuiEditorScreen(
                                         .padding(horizontal = 12.dp, vertical = 10.dp)
                                 ) {
                                     val actionDesc = when (selectedButton.systemAction) {
-                                        "FPS" -> "Indikator FPS In-Game"
-                                        "KEYBOARD" -> "Toggle Keyboard Layar"
-                                        "HIDE_GUI" -> "Sembunyikan/Tampilkan GUI"
-                                        "CLOSE" -> "Keluar dari Permainan"
-                                        else -> "Aksi Sistem Launcher"
+                                        "FPS" -> "In-Game FPS Indicator"
+                                        "KEYBOARD" -> "Toggle On-Screen Keyboard"
+                                        "HIDE_GUI" -> "Hide/Show GUI"
+                                        "CLOSE" -> "Quit Game"
+                                        "RECORD" -> "Screen Recorder [Premium]"
+                                        else -> "Launcher System Action"
                                     }
                                     Text(actionDesc, color = Color(0xFF81C784), fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                 }
                             } else {
                                 val mappedKeyName = remember(selectedButton) {
                                     if (selectedButton.isScroll) {
-                                        "Scroll Wheel (Slide Naik/Turun)"
+                                        "Scroll Wheel (Slide Up/Down)"
                                     } else if (selectedButton.isMouseButton) {
                                         when (selectedButton.mouseButton) {
-                                            LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_LEFT -> "Mouse Kiri (Attack)"
-                                            LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_RIGHT -> "Mouse Kanan (Use)"
-                                            LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_MIDDLE -> "Mouse Tengah (Pick)"
+                                            LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_LEFT -> "Left Mouse (Attack)"
+                                            LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_RIGHT -> "Right Mouse (Use)"
+                                            LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_MIDDLE -> "Middle Mouse (Pick)"
                                             else -> "Mouse Btn ${selectedButton.mouseButton}"
                                         }
                                     } else {
@@ -904,14 +764,14 @@ fun CustomGuiEditorScreen(
                                     ) {
                                         Text(mappedKeyName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Ubah >", color = Color(0xFF69F0AE), fontWeight = FontWeight.Black, fontSize = 10.sp)
+                                        Text("Change >", color = Color(0xFF69F0AE), fontWeight = FontWeight.Black, fontSize = 10.sp)
                                     }
                                 }
                             }
 
                             // 3. Width Slider
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Lebar (Width):", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                                Text("Width:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                                 Text("${selectedButton.widthDp} dp", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF69F0AE))
                             }
                             Slider(
@@ -929,7 +789,7 @@ fun CustomGuiEditorScreen(
 
                             // 4. Height Slider
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Tinggi (Height):", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                                Text("Height:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                                 Text("${selectedButton.heightDp} dp", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF69F0AE))
                             }
                             Slider(
@@ -947,7 +807,7 @@ fun CustomGuiEditorScreen(
 
                             // 5. Opacity Slider
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Transparansi (Opacity):", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                                Text("Transparency (Opacity):", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                                 Text("${(selectedButton.opacity * 100).roundToInt()}%", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF69F0AE))
                             }
                             Slider(
@@ -965,7 +825,7 @@ fun CustomGuiEditorScreen(
 
                             // 6. Corner Radius Slider
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Kebulatan Sudut:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                                Text("Corner Radius:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                                 Text("${selectedButton.cornerRadiusDp} dp", fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF69F0AE))
                             }
                             Slider(
@@ -990,8 +850,8 @@ fun CustomGuiEditorScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Mode Toggle:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                    Text("Sekali tap untuk kunci", fontSize = 8.sp, color = Color(0xFFA5D6A7))
+                                    Text("Toggle Mode:", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    Text("Tap once to toggle/lock", fontSize = 8.sp, color = Color(0xFFA5D6A7))
                                 }
                                 Switch(
                                     checked = selectedButton.isToggle,
@@ -1027,7 +887,16 @@ fun CustomGuiEditorScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text("⚡ FITUR MAKRO", fontSize = 11.sp, fontWeight = FontWeight.Black, color = if (selectedButton.isMacro) Color(0xFF69F0AE) else Color.White)
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Bolt,
+                                        contentDescription = null,
+                                        tint = if (selectedButton.isMacro) Color(0xFF69F0AE) else Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("MACRO FEATURES", fontSize = 11.sp, fontWeight = FontWeight.Black, color = if (selectedButton.isMacro) Color(0xFF69F0AE) else Color.White)
+                                }
                                             if (selectedButton.isMacro) {
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Box(
@@ -1035,11 +904,11 @@ fun CustomGuiEditorScreen(
                                                         .background(Color(0x3310B981), RoundedCornerShape(4.dp))
                                                         .padding(horizontal = 5.dp, vertical = 2.dp)
                                                 ) {
-                                                    Text("AKTIF", fontSize = 8.sp, fontWeight = FontWeight.Black, color = Color(0xFF69F0AE))
+                                                    Text("ACTIVE", fontSize = 8.sp, fontWeight = FontWeight.Black, color = Color(0xFF69F0AE))
                                                 }
                                             }
                                         }
-                                        Text("Jadikan tombol ini sebagai makro otomatis", fontSize = 8.sp, color = Color(0xFFA5D6A7))
+                                        Text("Enable macro automation for this button", fontSize = 8.sp, color = Color(0xFFA5D6A7))
                                     }
                                     Switch(
                                         checked = selectedButton.isMacro,
@@ -1061,15 +930,15 @@ fun CustomGuiEditorScreen(
                                     HorizontalDivider(color = Color(0xFF23362A), thickness = 1.dp)
 
                                     // Macro Mode Selector
-                                    Text("Pilih Mode Makro:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
+                                    Text("Select Macro Mode:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFA5D6A7))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         val types = listOf(
-                                            Triple("COMMAND", "⌨ Chat/Perintah", "Ketik otomatis"),
-                                            Triple("COMBO", "🔗 Kombinasi", "Multi-Key"),
-                                            Triple("TURBO", "⚡ Turbo Click", "Auto-clicker")
+                                            Triple("COMMAND", "⌨ Command/Chat", "Auto-type"),
+                                            Triple("COMBO", "🔗 Combo", "Multi-Key"),
+                                            Triple("TURBO", "Turbo Click", "Auto-clicker")
                                         )
                                         types.forEach { (typeKey, typeLabel, _) ->
                                             val isChosen = selectedButton.macroType == typeKey
@@ -1107,7 +976,7 @@ fun CustomGuiEditorScreen(
                                     // Mode 1: COMMAND
                                     if (selectedButton.macroType == "COMMAND") {
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text("Teks / Perintah yang diketik otomatis:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                            Text("Auto-typed text / command:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                             BasicTextField(
                                                 value = selectedButton.macroCommand,
                                                 onValueChange = { newCmd ->
@@ -1125,7 +994,7 @@ fun CustomGuiEditorScreen(
                                                 decorationBox = { innerTextField ->
                                                     if (selectedButton.macroCommand.isEmpty()) {
                                                         Text(
-                                                            text = "Misal: /gamemode creative atau /home",
+                                                            text = "e.g. /gamemode creative or /home",
                                                             color = Color(0xFF6B8A78),
                                                             fontSize = 10.sp
                                                         )
@@ -1135,7 +1004,7 @@ fun CustomGuiEditorScreen(
                                             )
 
                                             // Quick Chips
-                                            Text("Template Cepat:", fontSize = 8.sp, color = Color(0xFFA5D6A7))
+                                            Text("Quick Templates:", fontSize = 8.sp, color = Color(0xFFA5D6A7))
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1177,10 +1046,10 @@ fun CustomGuiEditorScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text("Urutan Key Kombinasi:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                Text("Combo Key Sequence:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                                 if (comboKeysList.isNotEmpty()) {
                                                     Text(
-                                                        text = "Hapus Semua",
+                                                        text = "Clear All",
                                                         fontSize = 8.sp,
                                                         color = Color(0xFFFF8A80),
                                                         fontWeight = FontWeight.Bold,
@@ -1203,7 +1072,7 @@ fun CustomGuiEditorScreen(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
-                                                        text = "Belum ada key kombinasi. Tambahkan key di bawah.",
+                                                        text = "No combo keys added yet. Add keys below.",
                                                         color = Color(0xFF81C784),
                                                         fontSize = 9.sp
                                                     )
@@ -1275,12 +1144,12 @@ fun CustomGuiEditorScreen(
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Text("+", fontSize = 12.sp, color = Color(0xFF69F0AE), fontWeight = FontWeight.Black)
                                                     Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Tambah Key ke Kombinasi", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                                    Text("Add Key to Combo", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
                                                 }
                                             }
 
                                             // Quick Combo Chips
-                                            Text("Tambah Cepat:", fontSize = 8.sp, color = Color(0xFFA5D6A7))
+                                            Text("Quick Add:", fontSize = 8.sp, color = Color(0xFFA5D6A7))
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1311,7 +1180,7 @@ fun CustomGuiEditorScreen(
                                                     }
                                                 }
                                             }
-                                            Text("Dieksekusi berurutan dari atas (#1) ke bawah saat ditekan.", fontSize = 8.sp, color = Color(0xFFA5D6A7))
+                                            Text("Executed sequentially from top (#1) to bottom on press.", fontSize = 8.sp, color = Color(0xFFA5D6A7))
                                         }
                                     }
 
@@ -1322,7 +1191,7 @@ fun CustomGuiEditorScreen(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
-                                                Text("Interval Auto-Click:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                Text("Auto-Click Interval:", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                                 val cps = (1000f / selectedButton.macroTurboIntervalMs.coerceAtLeast(1L)).roundToInt()
                                                 Text("${selectedButton.macroTurboIntervalMs} ms (~$cps CPS)", fontSize = 9.sp, fontWeight = FontWeight.Black, color = Color(0xFF69F0AE))
                                             }
@@ -1340,7 +1209,7 @@ fun CustomGuiEditorScreen(
                                                     inactiveTrackColor = Color(0xFF2C3E34)
                                                 )
                                             )
-                                            Text("Tombol akan menekan & melepas berulang-ulang sangat cepat secara otomatis saat ditekan.", fontSize = 8.sp, color = Color(0xFFA5D6A7))
+                                            Text("Button automatically triggers repeated rapid presses while held.", fontSize = 8.sp, color = Color(0xFFA5D6A7))
                                         }
                                     }
                                 }
@@ -1355,7 +1224,7 @@ fun CustomGuiEditorScreen(
                                 onClick = {
                                     buttonsList = buttonsList.filter { it.id != selectedButton.id }
                                     selectedButtonId = null
-                                    Toast.makeText(context, "Tombol dihapus", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Button removed", Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier.fillMaxWidth().height(38.dp),
                                 backgroundColor = Color(0xFF3E181B),
@@ -1363,7 +1232,7 @@ fun CustomGuiEditorScreen(
                                 shadowOffset = 2.dp,
                                 cornerRadius = 8.dp
                             ) {
-                                Text("HAPUS TOMBOL", color = Color(0xFFFF8A80), fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                Text("DELETE BUTTON", color = Color(0xFFFF8A80), fontWeight = FontWeight.Black, fontSize = 11.sp)
                             }
                         } else {
                             Box(
@@ -1375,7 +1244,7 @@ fun CustomGuiEditorScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "🔒 Tombol sistem tidak dapat dihapus",
+                                    text = "System buttons cannot be deleted",
                                     color = Color(0xFFA5D6A7),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
@@ -1386,43 +1255,244 @@ fun CustomGuiEditorScreen(
                 }
             }
         }
+
+        // 5. In-Game Mode Floating Status Badge
+        if (isIngame) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
+                    .background(Color(0xCC091E2A), RoundedCornerShape(20.dp))
+                    .border(1.dp, Color(0x6638BDF8), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(Color(0xFF38BDF8), CircleShape)
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = "IN-GAME MODE · Position buttons over game HUD then tap DONE",
+                        color = Color(0xFFBAE6FD),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
     }
 
-    // Keyboard-style Minecraft input picker.
+    // Keycode Picker Dialog
     if (showKeyPickerForButtonId != null) {
+        val targetId = showKeyPickerForButtonId!!
         val isComboMode = keyPickerTargetMode == "COMBO"
-        KeyboardInputPickerDialog(
-            onDismiss = {
-                showKeyPickerForButtonId = null
-                keyPickerSearchQuery = ""
-            },
-            onKeySelected = { option ->
-                val targetId = showKeyPickerForButtonId ?: return@KeyboardInputPickerDialog
-                buttonsList = buttonsList.map {
-                    if (it.id != targetId) it
-                    else if (isComboMode) {
-                        val existing = it.macroComboKeys.ifEmpty {
-                            if (it.macroComboKey != 0) listOf(it.macroComboKey) else emptyList()
+
+        Dialog(onDismissRequest = {
+            showKeyPickerForButtonId = null
+            keyPickerSearchQuery = ""
+        }) {
+            NuxCard(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .fillMaxHeight(0.88f),
+                backgroundColor = Color(0xFF16201B),
+                shadowOffset = 6.dp,
+                cornerRadius = 16.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                ) {
+                    // Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isComboMode) "Select Combo Key" else "Select Minecraft Key Input",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = if (isComboMode) "This key executes sequentially with the primary key" else "Full keyboard: A-Z, F1-F12, numbers, modifiers & symbols",
+                                fontSize = 9.sp,
+                                color = Color(0xFFA5D6A7)
+                            )
                         }
-                        val updated = existing + option.keyCode
-                        it.copy(macroComboKeys = updated, macroComboKey = updated.firstOrNull() ?: 0)
-                    } else {
-                        it.copy(
-                            keyCode = option.keyCode,
-                            isMouseButton = option.isMouseButton,
-                            mouseButton = option.mouseButton,
-                            isScroll = option.isScroll,
-                            name = if (option.isScroll) "SCROLL"
-                            else if (it.name == "NEW" || it.name == "BTN" || it.name == "SCROLL") option.displayName.substringBefore(" ").take(8)
-                            else it.name
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .background(Color(0xFF3B1E22), CircleShape)
+                                .border(1.dp, Color(0xFF5E2D32), CircleShape)
+                                .clickable {
+                                    showKeyPickerForButtonId = null
+                                    keyPickerSearchQuery = ""
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("✕", fontSize = 12.sp, fontWeight = FontWeight.Black, color = Color(0xFFFF8A80))
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Search Input Box (Compact, single-line, elegant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(38.dp)
+                            .background(Color(0xFF1F2D25), RoundedCornerShape(8.dp))
+                            .border(1.dp, Color(0xFF3B5244), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("🔍", fontSize = 11.sp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        BasicTextField(
+                            value = keyPickerSearchQuery,
+                            onValueChange = { keyPickerSearchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                            cursorBrush = SolidColor(Color(0xFF69F0AE)),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { innerTextField ->
+                                if (keyPickerSearchQuery.isEmpty()) {
+                                    Text("Search key (W, Alt, F3, Tab, Shift...)", color = Color(0xFF6B8A78), fontSize = 10.sp, maxLines = 1)
+                                }
+                                innerTextField()
+                            }
                         )
+                        if (keyPickerSearchQuery.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .background(Color(0xFF2E3E34), CircleShape)
+                                    .clickable { keyPickerSearchQuery = "" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("✕", fontSize = 9.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Key List
+                    val availableKeys = remember(isComboMode) {
+                        if (isComboMode) {
+                            KeycodeCatalog.ALL_KEYS.filter { !it.isScroll && !it.isMouseButton }
+                        } else {
+                            KeycodeCatalog.ALL_KEYS
+                        }
+                    }
+
+                    val filteredKeys = remember(availableKeys, keyPickerSearchQuery) {
+                        if (keyPickerSearchQuery.isBlank()) {
+                            availableKeys
+                        } else {
+                            val q = keyPickerSearchQuery.trim().lowercase()
+                            availableKeys.filter {
+                                it.displayName.lowercase().contains(q) || it.category.lowercase().contains(q)
+                            }
+                        }
+                    }
+
+                    if (filteredKeys.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "No keys match \"$keyPickerSearchQuery\"",
+                                color = Color(0xFF81C784),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val grouped = filteredKeys.groupBy { it.category }
+                            grouped.forEach { (category, keys) ->
+                                item {
+                                    Text(
+                                        text = category.uppercase(),
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF69F0AE),
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                                    )
+                                }
+                                items(keys) { keyOpt ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(Color(0xFF1F2D25), RoundedCornerShape(8.dp))
+                                            .border(1.dp, Color(0xFF2F4237), RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                buttonsList = buttonsList.map {
+                                                    if (it.id == targetId) {
+                                                        if (isComboMode) {
+                                                            val existing = it.macroComboKeys.ifEmpty {
+                                                                if (it.macroComboKey != 0) listOf(it.macroComboKey) else emptyList()
+                                                            }
+                                                            val updated = existing + keyOpt.keyCode
+                                                            it.copy(macroComboKeys = updated, macroComboKey = updated.firstOrNull() ?: 0)
+                                                        } else {
+                                                            it.copy(
+                                                                keyCode = keyOpt.keyCode,
+                                                                isMouseButton = keyOpt.isMouseButton,
+                                                                mouseButton = keyOpt.mouseButton,
+                                                                isScroll = keyOpt.isScroll,
+                                                                name = if (keyOpt.isScroll) "SCROLL"
+                                                                else if (it.name == "NEW" || it.name == "BTN" || it.name == "SCROLL") {
+                                                                    keyOpt.displayName.substringBefore(" ").take(6)
+                                                                } else it.name
+                                                            )
+                                                        }
+                                                    } else it
+                                                }
+                                                showKeyPickerForButtonId = null
+                                                keyPickerSearchQuery = ""
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = keyOpt.displayName,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 12.sp,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = keyOpt.category,
+                                                fontWeight = FontWeight.Normal,
+                                                fontSize = 9.sp,
+                                                color = Color(0xFFA5D6A7)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                // Setelah menekan key seperti K, picker langsung tertutup.
-                showKeyPickerForButtonId = null
-                keyPickerSearchQuery = ""
             }
-        )
+        }
     }
 
     // Reset Confirmation Dialog
@@ -1439,8 +1509,8 @@ fun CustomGuiEditorScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Reset Layout GUI?", fontWeight = FontWeight.Black, fontSize = 16.sp, color = Color.White)
-                    Text("Semua posisi tombol dan kustomisasi akan dikembalikan ke tata letak awal standar NUX.", fontSize = 12.sp, color = Color(0xFFA5D6A7))
+                    Text("Reset GUI Layout?", fontWeight = FontWeight.Black, fontSize = 16.sp, color = Color.White)
+                    Text("All button positions and custom mappings will be restored to default NUX layout.", fontSize = 12.sp, color = Color(0xFFA5D6A7))
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NuxButton(
@@ -1450,7 +1520,7 @@ fun CustomGuiEditorScreen(
                             contentColor = Color.White,
                             shadowOffset = 2.dp
                         ) {
-                            Text("BATAL", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
+                            Text("CANCEL", fontWeight = FontWeight.Black, fontSize = 11.sp, color = Color.White)
                         }
 
                         NuxButton(
@@ -1458,7 +1528,7 @@ fun CustomGuiEditorScreen(
                                 buttonsList = ControlLayoutManager.getDefaultButtons()
                                 selectedButtonId = null
                                 showResetConfirmDialog = false
-                                Toast.makeText(context, "Layout direset ke standar", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Layout reset to default", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.weight(1f).height(44.dp),
                             backgroundColor = Color(0xFFC62828),

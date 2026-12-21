@@ -1,5 +1,9 @@
 package com.israadev.nuxlauncher.ui.dialogs
 
+import com.israadev.nuxlauncher.core.lang.tr
+import com.israadev.nuxlauncher.core.lang.trStr
+import com.israadev.nuxlauncher.core.lang.NuxLanguageManager
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -22,6 +26,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -50,6 +55,7 @@ fun NuxCrashDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val langVersion by NuxLanguageManager.languageVersion.collectAsState()
     val coroutineScope = rememberCoroutineScope()
     var isUploading by remember { mutableStateOf(false) }
     var uploadSuccessUrl by remember { mutableStateOf<String?>(null) }
@@ -59,18 +65,34 @@ fun NuxCrashDialog(
     var rightViewMode by remember { mutableStateOf("ai") } // "ai" or "raw"
     val isAutoAnalyze = settings.aiAutoAnalyze
 
+    var remainingQuota by remember {
+        mutableStateOf(com.israadev.nuxlauncher.core.crash.AICrashQuotaManager.getRemainingQuota(context, settings))
+    }
+
+    LaunchedEffect(Unit) {
+        val synced = com.israadev.nuxlauncher.core.crash.AICrashQuotaManager.syncQuotaFromDatabase(context, settings)
+        remainingQuota = synced
+    }
+
+    LaunchedEffect(settings.aiApiKey) {
+        remainingQuota = com.israadev.nuxlauncher.core.crash.AICrashQuotaManager.getRemainingQuota(context, settings)
+    }
+
     fun runAiAnalysis() {
         rightViewMode = "ai"
         if (!com.israadev.nuxlauncher.core.crash.AICrashQuotaManager.hasQuota(context, settings)) {
-            aiState = com.israadev.nuxlauncher.core.crash.AIStreamState.Error(
-                "Kuota AI harian habis (5/5). VIP memiliki akses Unlimited."
-            )
+            aiState = com.israadev.nuxlauncher.core.crash.AIStreamState.QuotaExceeded
             return
         }
-        com.israadev.nuxlauncher.core.crash.AICrashQuotaManager.consumeQuota(context, settings)
         coroutineScope.launch {
-            com.israadev.nuxlauncher.core.crash.AICrashAnalyzer.analyzeCrashStreaming(crashInfo, settings).collect { state ->
+            com.israadev.nuxlauncher.core.crash.AICrashAnalyzer.analyzeCrashStreaming(context, crashInfo, settings).collect { state ->
                 aiState = state
+                if (state is com.israadev.nuxlauncher.core.crash.AIStreamState.Connecting ||
+                    state is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming ||
+                    state is com.israadev.nuxlauncher.core.crash.AIStreamState.Completed
+                ) {
+                    remainingQuota = com.israadev.nuxlauncher.core.crash.AICrashQuotaManager.getRemainingQuota(context, settings)
+                }
             }
         }
     }
@@ -96,7 +118,7 @@ fun NuxCrashDialog(
 
     val exitDetailMessage = remember(crashInfo) {
         if (crashInfo.isLauncherCrash) {
-            "Peluncur mengalami kesalahan internal pada komponen UI atau proses background sistem."
+            "Launcher encountered an internal error in UI component or background system process."
         } else {
             CrashUtils.getExitMessage(crashInfo.exitCode, crashInfo.isSignal)
         }
@@ -151,7 +173,7 @@ fun NuxCrashDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "INCIDENT DIAGNOSTICS · JVM TERMINATION",
+                                text = tr("dialogs.crash_incident"),
                                 color = Color(0xFFF43F5E).copy(alpha = 0.85f),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 8.5.sp,
@@ -196,7 +218,7 @@ fun NuxCrashDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = tr("common.close"),
                             tint = Color(0xFFFDA4AF),
                             modifier = Modifier.size(14.dp)
                         )
@@ -243,7 +265,7 @@ fun NuxCrashDialog(
                                         .padding(10.dp)
                                 ) {
                                     Text(
-                                        text = if (crashInfo.isLauncherCrash) "STATUS PELUNCUR" else "INFORMASI SESI GAME",
+                                        text = if (crashInfo.isLauncherCrash) tr("dialogs.crash_launcher_status") else tr("dialogs.crash_session_info"),
                                         color = Color(0xFFA1A1AA),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 8.5.sp,
@@ -256,6 +278,38 @@ fun NuxCrashDialog(
                                         fontWeight = FontWeight.Black,
                                         fontSize = 12.5.sp
                                     )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFF2E1C24))
+                                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                        ) {
+                                            Text(
+                                                text = "${crashInfo.loader.uppercase()} ${crashInfo.loaderVersion?.let { "v$it" } ?: ""}".trim(),
+                                                color = Color(0xFF38BDF8),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 8.sp
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFF2E1C24))
+                                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                        ) {
+                                            Text(
+                                                text = "${crashInfo.installedMods.size} Mods",
+                                                color = Color(0xFFA1A1AA),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 8.sp
+                                            )
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = mainMessage,
@@ -291,10 +345,10 @@ fun NuxCrashDialog(
                                         .padding(10.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("⚠️", fontSize = 11.sp)
+                                        Icon(painter = androidx.compose.ui.res.painterResource(com.israadev.nuxlauncher.R.drawable.ic_warning_triangle), contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(13.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "DIAGNOSA KELUAR SISTEM",
+                                            text = "SYSTEM EXIT DIAGNOSIS",
                                             color = Color(0xFFFDA4AF),
                                             fontWeight = FontWeight.Black,
                                             fontSize = 9.sp,
@@ -321,10 +375,15 @@ fun NuxCrashDialog(
                                         .padding(9.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("💡", fontSize = 11.sp)
+                                        Icon(
+                                            imageVector = Icons.Outlined.Lightbulb,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFBBF24),
+                                            modifier = Modifier.size(13.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "SOLUSI & SARAN PEMULIHAN",
+                                            text = "RECOVERY & SOLUTION",
                                             color = Color(0xFFA1A1AA),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 8.5.sp,
@@ -388,7 +447,7 @@ fun NuxCrashDialog(
                                                         uploadSuccessUrl = url
                                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                         clipboard.setPrimaryClip(ClipData.newPlainText("mclo.gs link", url))
-                                                        Toast.makeText(context, "Log berhasil diunggah & tautan disalin!", Toast.LENGTH_LONG).show()
+                                                        Toast.makeText(context, "Log uploaded & link copied to clipboard!", Toast.LENGTH_LONG).show()
                                                         try {
                                                             val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                                                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -397,7 +456,7 @@ fun NuxCrashDialog(
                                                         } catch (_: Exception) {}
                                                     },
                                                     onFailure = { err ->
-                                                        Toast.makeText(context, "Gagal mengunggah: ${err.message}", Toast.LENGTH_LONG).show()
+                                                        Toast.makeText(context, "Failed to upload: ${err.message}", Toast.LENGTH_LONG).show()
                                                     }
                                                 )
                                             }
@@ -417,7 +476,7 @@ fun NuxCrashDialog(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "MENGUNGGAH LOG...",
+                                                text = "UPLOADING LOG...",
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Black,
                                                 fontSize = 11.sp
@@ -426,7 +485,7 @@ fun NuxCrashDialog(
                                             Icon(imageVector = Icons.Default.OpenInNew, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "BUKA TAUTAN MCLO.GS",
+                                                text = "OPEN MCLO.GS LINK",
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Black,
                                                 fontSize = 11.sp
@@ -435,7 +494,7 @@ fun NuxCrashDialog(
                                             Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "UNGGAH TAUTAN LOG (MCLO.GS)",
+                                                text = "UPLOAD LOG LINK (MCLO.GS)",
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Black,
                                                 fontSize = 11.sp
@@ -464,7 +523,7 @@ fun NuxCrashDialog(
                                             Icon(imageVector = Icons.Default.Share, contentDescription = null, tint = Color(0xFFA1A1AA), modifier = Modifier.size(12.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
-                                                text = "BAGIKAN",
+                                                text = "SHARE",
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 10.sp
@@ -483,7 +542,7 @@ fun NuxCrashDialog(
                                             .clickable {
                                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                 clipboard.setPrimaryClip(ClipData.newPlainText("Crash Log", crashInfo.logSnippet))
-                                                Toast.makeText(context, "Log disalin ke clipboard!", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "Log copied to clipboard!", Toast.LENGTH_SHORT).show()
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -491,31 +550,12 @@ fun NuxCrashDialog(
                                             Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, tint = Color(0xFFA1A1AA), modifier = Modifier.size(12.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
-                                                text = "SALIN",
+                                                text = "COPY",
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 10.sp
                                             )
                                         }
-                                    }
-
-                                    // Tutup
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(0.9f)
-                                            .height(34.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0xFF27272A))
-                                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
-                                            .clickable { onDismiss() },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "TUTUP",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 10.sp
-                                        )
                                     }
                                 }
                             }
@@ -584,6 +624,7 @@ fun NuxCrashDialog(
                                         is com.israadev.nuxlauncher.core.crash.AIStreamState.Streaming -> Triple("LIVE STREAMING", Color(0x3310B981), Color(0xFF34D399))
                                         is com.israadev.nuxlauncher.core.crash.AIStreamState.Completed -> Triple("SELESAI", Color(0x2610B981), Color(0xFF4ADE80))
                                         is com.israadev.nuxlauncher.core.crash.AIStreamState.Error -> Triple("ERROR", Color(0x33EF4444), Color(0xFFF87171))
+                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.QuotaExceeded -> Triple("LIMIT HABIS", Color(0x33F43F5E), Color(0xFFF43F5E))
                                     }
 
                                     Box(
@@ -595,6 +636,28 @@ fun NuxCrashDialog(
                                         Text(
                                             text = badgeText,
                                             color = badgeColor,
+                                            fontSize = 7.5.sp,
+                                            fontWeight = FontWeight.Black
+                                        )
+                                    }
+
+                                    // Quota Badge
+                                    val quotaText = if (remainingQuota < 0) "UNLIMITED" else "$remainingQuota/5"
+                                    val quotaColor = when {
+                                        remainingQuota < 0 -> Color(0xFF38BDF8)
+                                        remainingQuota > 1 -> Color(0xFF10B981)
+                                        remainingQuota == 1 -> Color(0xFFFBBF24)
+                                        else -> Color(0xFFF43F5E)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(quotaColor.copy(alpha = 0.15f))
+                                            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    ) {
+                                        Text(
+                                            text = "QUOTA: $quotaText",
+                                            color = quotaColor,
                                             fontSize = 7.5.sp,
                                             fontWeight = FontWeight.Black
                                         )
@@ -617,7 +680,7 @@ fun NuxCrashDialog(
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = if (rightViewMode == "ai") "LOG MENTAH" else "AI ANALISIS",
+                                            text = if (rightViewMode == "ai") "RAW LOG" else "AI ANALYSIS",
                                             color = if (rightViewMode == "ai") Color(0xFF94A3B8) else Color(0xFF38BDF8),
                                             fontSize = 8.sp,
                                             fontWeight = FontWeight.Bold
@@ -635,7 +698,7 @@ fun NuxCrashDialog(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Refresh,
-                                            contentDescription = "Analisis Ulang",
+                                            contentDescription = "Re-analyze",
                                             tint = Color(0xFF38BDF8),
                                             modifier = Modifier.size(11.dp)
                                         )
@@ -651,13 +714,13 @@ fun NuxCrashDialog(
                                                 val textToCopy = if (rightViewMode == "ai" && activeAiText.isNotBlank()) activeAiText else crashInfo.logSnippet
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                 cm.setPrimaryClip(ClipData.newPlainText("Crash Analysis", textToCopy))
-                                                Toast.makeText(context, "Disalin ke papan klip!", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "Copied to clipboard!", Toast.LENGTH_SHORT).show()
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.ContentCopy,
-                                            contentDescription = "Salin",
+                                            contentDescription = "Copy",
                                             tint = Color(0xFFA1A1AA),
                                             modifier = Modifier.size(11.dp)
                                         )
@@ -707,22 +770,25 @@ fun NuxCrashDialog(
                                                     modifier = Modifier
                                                         .size(36.dp)
                                                         .clip(CircleShape)
-                                                        .background(Color(0x2210B981))
-                                                        .border(1.dp, Color(0x4410B981), CircleShape),
+                                                        .background(if (remainingQuota == 0) Color(0x22F43F5E) else Color(0x2210B981))
+                                                        .border(1.dp, if (remainingQuota == 0) Color(0x44F43F5E) else Color(0x4410B981), CircleShape),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Text("⚡", fontSize = 16.sp)
+                                                    Text(if (remainingQuota == 0) "⏱️" else "⚡", fontSize = 16.sp)
                                                 }
                                                 Spacer(modifier = Modifier.height(8.dp))
                                                 Text(
-                                                    text = "DIAGNOSA CRASH OTOMATIS",
+                                                    text = if (remainingQuota == 0) "DAILY AI QUOTA EXCEEDED" else "AUTOMATED CRASH DIAGNOSIS",
                                                     fontWeight = FontWeight.Black,
                                                     fontSize = 11.sp,
                                                     color = Color.White
                                                 )
                                                 Spacer(modifier = Modifier.height(4.dp))
                                                 Text(
-                                                    text = "AI akan menganalisis cuplikan error game untuk mendeteksi penyebab pasti & solusi perbaikan.",
+                                                    text = if (remainingQuota == 0)
+                                                        "Daily 5-use AI limit reached. Quota resets tomorrow or copy the log to our Discord community."
+                                                    else
+                                                        "AI will analyze game error snippets to identify root causes and immediate solutions.",
                                                     color = Color(0xFF94A3B8),
                                                     fontSize = 9.sp,
                                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -731,8 +797,8 @@ fun NuxCrashDialog(
                                                 Spacer(modifier = Modifier.height(10.dp))
                                                 NuxButton(
                                                     onClick = { runAiAnalysis() },
-                                                    backgroundColor = Color(0xFF10B981),
-                                                    contentColor = Color.Black,
+                                                    backgroundColor = if (remainingQuota == 0) Color(0xFFF43F5E) else Color(0xFF10B981),
+                                                    contentColor = if (remainingQuota == 0) Color.White else Color.Black,
                                                     cornerRadius = 6.dp,
                                                     modifier = Modifier.height(30.dp)
                                                 ) {
@@ -740,8 +806,12 @@ fun NuxCrashDialog(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                     ) {
-                                                        Text("✨", fontSize = 10.sp)
-                                                        Text("MULAI ANALISIS DENGAN AI", fontWeight = FontWeight.Black, fontSize = 9.sp)
+                                                        Text(if (remainingQuota == 0) "⚠️" else "✨", fontSize = 10.sp)
+                                                        Text(
+                                                            text = if (remainingQuota == 0) "VIEW SOLUTIONS & DISCORD TICKET" else "ANALYZE WITH AI",
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 9.sp
+                                                        )
                                                     }
                                                 }
                                             }
@@ -762,14 +832,14 @@ fun NuxCrashDialog(
                                                 )
                                                 Spacer(modifier = Modifier.height(10.dp))
                                                 Text(
-                                                    text = "Menghubungkan ke OpenRouter AI...",
+                                                    text = "AI is analyzing crash logs...",
                                                     color = Color.White,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 10.sp
                                                 )
                                                 Spacer(modifier = Modifier.height(3.dp))
                                                 Text(
-                                                    text = "Membedah log dan stacktrace Minecraft ($effectiveModel)",
+                                                    text = "Parsing error stack trace and instance metadata ($effectiveModel)",
                                                     color = Color(0xFF64748B),
                                                     fontSize = 8.5.sp
                                                 )
@@ -781,41 +851,36 @@ fun NuxCrashDialog(
                                             LaunchedEffect(state.fullText) {
                                                 verticalScroll.animateScrollTo(verticalScroll.maxValue)
                                             }
-                                            Column(
+                                            Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
                                                     .verticalScroll(verticalScroll)
                                             ) {
-                                                Text(
-                                                    text = buildString {
-                                                        append(state.fullText)
-                                                        if (isCursorBlinkVisible) append(" ▌")
-                                                    },
-                                                    color = Color(0xFFE2E8F0),
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 9.5.sp,
-                                                    lineHeight = 14.sp
+                                                NuxMarkdownView(
+                                                    markdownText = state.fullText,
+                                                    isStreaming = true,
+                                                    showCursor = isCursorBlinkVisible
                                                 )
                                             }
                                         }
 
                                         is com.israadev.nuxlauncher.core.crash.AIStreamState.Completed -> {
                                             val verticalScroll = rememberScrollState()
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .verticalScroll(verticalScroll),
-                                                verticalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(
-                                                    text = state.fullText,
-                                                    color = Color(0xFFE2E8F0),
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 9.5.sp,
-                                                    lineHeight = 14.sp
-                                                )
+                                            Column(modifier = Modifier.fillMaxSize()) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .weight(1f)
+                                                        .verticalScroll(verticalScroll)
+                                                ) {
+                                                    NuxMarkdownView(
+                                                        markdownText = state.fullText,
+                                                        isStreaming = false,
+                                                        showCursor = false
+                                                    )
+                                                }
 
-                                                Spacer(modifier = Modifier.height(8.dp))
+                                                Spacer(modifier = Modifier.height(6.dp))
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -827,7 +892,7 @@ fun NuxCrashDialog(
                                                         color = Color(0xFF64748B)
                                                     )
                                                     Text(
-                                                        text = "Analisis Selesai ✓",
+                                                        text = "Analysis Complete ✓",
                                                         fontSize = 8.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = Color(0xFF10B981)
@@ -851,11 +916,11 @@ fun NuxCrashDialog(
                                                         .background(Color(0x33EF4444)),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Text("⚠️", fontSize = 14.sp)
+                                                    Icon(painter = androidx.compose.ui.res.painterResource(com.israadev.nuxlauncher.R.drawable.ic_warning_triangle), contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
                                                 }
                                                 Spacer(modifier = Modifier.height(8.dp))
                                                 Text(
-                                                    text = "Gagal Menganalisis Log",
+                                                    text = "Failed to Analyze Log",
                                                     fontWeight = FontWeight.Black,
                                                     fontSize = 11.sp,
                                                     color = Color(0xFFF87171)
@@ -876,8 +941,133 @@ fun NuxCrashDialog(
                                                     cornerRadius = 6.dp,
                                                     modifier = Modifier.height(28.dp)
                                                 ) {
-                                                    Text("COBA LAGI", fontWeight = FontWeight.Bold, fontSize = 8.5.sp)
+                                                    Text(tr("dialogs.btn_try_again"), fontWeight = FontWeight.Bold, fontSize = 8.5.sp)
                                                 }
+                                            }
+                                        }
+
+                                        is com.israadev.nuxlauncher.core.crash.AIStreamState.QuotaExceeded -> {
+                                            val verticalScroll = rememberScrollState()
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .verticalScroll(verticalScroll)
+                                                    .padding(12.dp),
+                                                verticalArrangement = Arrangement.Center,
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0x22F43F5E))
+                                                        .border(1.dp, Color(0x55F43F5E), CircleShape),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text("⏱️", fontSize = 16.sp)
+                                                }
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                                Text(
+                                                    text = tr("dialogs.quota_reached_title"),
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFFF43F5E),
+                                                    letterSpacing = 0.5.sp
+                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = "The daily free AI analysis limit is 5 times per day. Your quota will automatically reset tomorrow.",
+                                                    color = Color(0xFFCBD5E1),
+                                                    fontSize = 9.sp,
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                    lineHeight = 12.5.sp
+                                                )
+                                                Spacer(modifier = Modifier.height(10.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color(0xFF0F172A))
+                                                        .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(8.dp))
+                                                        .padding(10.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "Please tap COPY LOG below, then open a support ticket in our official Discord server so our team or community can assist you.",
+                                                        color = Color(0xFF93C5FD),
+                                                        fontSize = 8.5.sp,
+                                                        lineHeight = 12.sp,
+                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(12.dp))
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    // Tombol Salin Log
+                                                    NuxButton(
+                                                        onClick = {
+                                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                            val textToCopy = if (crashInfo.fullLogPath.isNotBlank() && logFile.exists()) {
+                                                                try { logFile.readText() } catch (_: Exception) { crashInfo.logSnippet }
+                                                            } else {
+                                                                crashInfo.logSnippet
+                                                            }
+                                                            cm.setPrimaryClip(ClipData.newPlainText("Crash Log", textToCopy))
+                                                            Toast.makeText(context, "Crash log copied to clipboard!", Toast.LENGTH_SHORT).show()
+                                                        },
+                                                        backgroundColor = Color(0xFF334155),
+                                                        contentColor = Color.White,
+                                                        cornerRadius = 6.dp,
+                                                        modifier = Modifier.height(30.dp)
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.ContentCopy,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(11.dp),
+                                                                tint = Color.White
+                                                            )
+                                                            Text(tr("dialogs.btn_copy_logs"), fontWeight = FontWeight.Bold, fontSize = 8.5.sp)
+                                                        }
+                                                    }
+
+                                                    // Tombol Open Ticket Discord
+                                                    NuxButton(
+                                                        onClick = {
+                                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/UW4wBQg6X5"))
+                                                            context.startActivity(intent)
+                                                        },
+                                                        backgroundColor = Color(0xFF5865F2),
+                                                        contentColor = Color.White,
+                                                        cornerRadius = 6.dp,
+                                                        modifier = Modifier.height(30.dp)
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.OpenInNew,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(11.dp),
+                                                                tint = Color.White
+                                                            )
+                                                            Text(tr("dialogs.btn_discord_ticket"), fontWeight = FontWeight.Black, fontSize = 8.5.sp)
+                                                        }
+                                                    }
+                                                }
+
+                                                Spacer(modifier = Modifier.height(10.dp))
+                                                Text(
+                                                    text = "Tip: You can configure a personal API Key (OpenRouter / Gemini) in Settings > AI Integration for unlimited usage.",
+                                                    fontSize = 7.5.sp,
+                                                    color = Color(0xFF64748B),
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                                )
                                             }
                                         }
                                     }

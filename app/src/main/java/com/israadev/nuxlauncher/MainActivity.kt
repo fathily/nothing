@@ -13,16 +13,11 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -50,42 +45,13 @@ class MainActivity : ComponentActivity() {
 
         // Initialize core engines
         AccountManager.init(this)
-
-        // Local Guest profile for this fork.
-        // Guest gets the fork's local premium feature set without contacting or modifying
-        // the NUX license/activation server.
-        val activeUser = AccountManager.getActiveUser()
-        if (activeUser == null) {
-            AccountManager.saveAuthUser(
-                this,
-                com.israadev.nuxlauncher.core.auth.AuthUser(
-                    uid = "guest-${java.util.UUID.randomUUID()}",
-                    email = "guest@local",
-                    username = "Guest",
-                    photoURL = "",
-                    platform = "android",
-                    isActivated = true,
-                    tier = "premium"
-                )
-            )
-        } else if (activeUser.email.equals("guest@local", ignoreCase = true)) {
-            // Upgrade old locally-created Guest sessions from the previous "cracked"
-            // marker so the new premium feature gates recognize Guest too.
-            if (!activeUser.isActivated || !activeUser.tier.equals("premium", ignoreCase = true)) {
-                AccountManager.saveAuthUser(
-                    this,
-                    activeUser.copy(
-                        isActivated = true,
-                        tier = "premium"
-                    )
-                )
-            }
-        }
-
         InstanceManager.init(this)
         SettingsManager.init(this)
+        com.israadev.nuxlauncher.core.lang.NuxLanguageManager.init(this)
+        com.israadev.nuxlauncher.core.device.PhysicalMouseChecker.initChecker(this)
         com.israadev.nuxlauncher.core.controls.ControlLayoutManager.init(this)
         com.israadev.nuxlauncher.core.renderer.NuxRendererPluginManager.scanPlugins(this)
+        com.israadev.nuxlauncher.core.social.NuxVoiceManager.init(this)
         com.israadev.nuxlauncher.core.crash.CrashManager.checkAndNotify(this)
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -93,58 +59,26 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            var showCreatorNotice by remember { mutableStateOf(true) }
             val launcherUser by AccountManager.launcherUser.collectAsState()
 
-            // Keep the original launcher login flow. Once authenticated, open the full launcher UI.
+            // Pengguna yang sudah login (baik Free maupun Premium) langsung masuk ke Dashboard
+            val isLoggedIn = launcherUser != null
+
             NuxResponsiveTheme {
                 MaterialTheme {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = NuxColors.Background
                     ) {
-                        if (launcherUser == null) {
-                            AuthScreen(onAuthSuccess = { })
-                        } else {
+                        if (isLoggedIn) {
                             DashboardScreen()
-                        }
-                    }
-
-                    if (showCreatorNotice) {
-                        androidx.compose.material3.AlertDialog(
-                            onDismissRequest = { showCreatorNotice = false },
-                            shape = RoundedCornerShape(20.dp),
-                            containerColor = NuxColors.SurfaceElevated,
-                            titleContentColor = NuxColors.TextPrimary,
-                            textContentColor = NuxColors.GrayNeutral,
-                            title = {
-                                androidx.compose.material3.Text(
-                                    "Alfaa X NuxLauncher",
-                                    color = NuxColors.MintGreen,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Black
-                                )
-                            },
-                            text = {
-                                androidx.compose.material3.Text(
-                                    "Launcher ini menambahkan sedikit fitur baru untuk pengembangan NuxLauncher yang dimodif ulang oleh Alfaa ( TikTok : @alfathgpp )\n\n" +
-                                        "Credit Launcher diberikan kepada NuxLauncher\n" +
-                                        "Site : nuxlauncher.site\n" +
-                                        "TikTok : @nux.launcher",
-                                    color = NuxColors.GrayNeutral
-                                )
-                            },
-                            confirmButton = {
-                                androidx.compose.material3.TextButton(
-                                    onClick = { showCreatorNotice = false }
-                                ) {
-                                    androidx.compose.material3.Text(
-                                        "MENGERTI",
-                                        color = NuxColors.MintGreen,
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Black
-                                    )
+                        } else {
+                            AuthScreen(
+                                onAuthSuccess = {
+                                    // Sesi telah tersimpan di AccountManager, state compose otomatis ter-update
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
@@ -156,6 +90,7 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
         // Re-init instances in case storage permission was just granted
         InstanceManager.init(this)
+        com.israadev.nuxlauncher.core.renderer.NuxRendererPluginManager.scanPlugins(this)
         com.israadev.nuxlauncher.core.crash.CrashManager.checkAndNotify(this)
         com.israadev.nuxlauncher.core.social.NuxSocialManager.setInGame(false)
         com.israadev.nuxlauncher.core.social.NuxSocialManager.onAppForeground()

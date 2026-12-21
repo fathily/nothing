@@ -7,11 +7,11 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import com.google.gson.JsonParser
-import com.israadev.nuxlauncher.core.network.NuxConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import com.israadev.nuxlauncher.core.network.NuxConfig
 import java.util.concurrent.TimeUnit
 
 data class AndroidUpdateInfo(
@@ -24,142 +24,140 @@ data class AndroidUpdateInfo(
     val fileName: String,
     val fileSize: Long,
     val changelog: String,
-    val isUpdateAvailable: Boolean,
-    val forkVersion: String = "",
-    val forkReady: Boolean = false
+    val isUpdateAvailable: Boolean
 )
 
 object UpdateManager {
-    const val FORK_REPOSITORY_URL = "https://github.com/fathily/nothing"
-    const val FORK_RELEASES_URL = "https://github.com/fathily/nothing/releases/latest"
-    private const val FORK_RELEASE_ENDPOINT = "https://api.github.com/repos/fathily/nothing/releases/latest"
+    private val UPDATE_ENDPOINT: String
+        get() = NuxConfig.UPDATE_ENDPOINT
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .callTimeout(12, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
     suspend fun checkForUpdate(context: Context): Result<AndroidUpdateInfo> = withContext(Dispatchers.IO) {
-        // This is a forked launcher: only its own GitHub Releases can determine
-        // whether an APK update exists. The upstream NUX server may be ahead and
-        // must never trigger an update prompt for an APK that the fork has not built.
+        if (UPDATE_ENDPOINT.isBlank()) {
+            return@withContext Result.failure(Exception("Server pembaruan belum dikonfigurasi di local.properties."))
+        }
         try {
-            val request = Request.Builder()
-                .url(FORK_RELEASE_ENDPOINT)
-                .header("User-Agent", "NUX-Launcher-Fork")
-                .header("Accept", "application/vnd.github+json")
+            val reqBuilder = Request.Builder()
+                .url(UPDATE_ENDPOINT)
+                .header("User-Agent", "NuxLauncher-Android/1.0.4")
                 .get()
-                .build()
+            val req = reqBuilder.build()
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        Exception("Gagal memeriksa GitHub Releases (HTTP ${response.code}). Coba lagi nanti.")
-                    )
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(Exception("Server HTTP ${resp.code}"))
                 }
+                val bodyStr = resp.body.string()
 
-                val root = JsonParser.parseString(response.body.string()).asJsonObject
-                val remoteVersion = root.get("tag_name")?.takeUnless { it.isJsonNull }?.asString
-                    ?.trim()?.removePrefix("v")
-                    ?.takeIf { it.isNotBlank() }
-                    ?: return@withContext Result.failure(Exception("Tag versi GitHub tidak ditemukan."))
+                val rootObj = JsonParser.parseString(bodyStr).asJsonObject
 
-                val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context.packageManager.getPackageInfo(
-                        context.packageName,
-                        PackageManager.PackageInfoFlags.of(0)
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    context.packageManager.getPackageInfo(context.packageName, 0)
-                }
+                val remoteCode = if (rootObj.has("code") && !rootObj.get("code").isJsonNull) {
+                    rootObj.get("code").asInt
+                } else 1
 
-                val localCode = PackageInfoCompat.getLongVersionCode(packageInfo)
-                val localVersion = (packageInfo.versionName ?: "1.0.0").trim().removePrefix("v")
+                val remoteVersion = if (rootObj.has("version") && !rootObj.get("version").isJsonNull) {
+                    rootObj.get("version").asString.trim().removePrefix("v")
+                } else "1.0.0"
 
-                var downloadUrl = FORK_RELEASES_URL
-                var fileName = "APK dari GitHub Releases"
+                val createdAt = if (rootObj.has("created_at") && !rootObj.get("created_at").isJsonNull) {
+                    rootObj.get("created_at").asString
+                } else ""
+
+                // Extract download files info
+                var downloadUrl = NuxConfig.getDownloadUrl("uploads/installers/NuxLauncher.apk")
+                var fileName = "NuxLauncher-Android.apk"
                 var fileSize = 0L
-                val assets = root.get("assets")
-                if (assets != null && assets.isJsonArray) {
-                    for (element in assets.asJsonArray) {
-                        if (!element.isJsonObject) continue
-                        val asset = element.asJsonObject
-                        val name = asset.get("name")?.takeUnless { it.isJsonNull }?.asString ?: continue
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            downloadUrl = asset.get("browser_download_url")
-                                ?.takeUnless { it.isJsonNull }?.asString ?: FORK_RELEASES_URL
-                            fileName = name
-                            fileSize = asset.get("size")?.takeUnless { it.isJsonNull }?.asLong ?: 0L
-                            break
+
+                if (rootObj.has("files") && rootObj.get("files").isJsonArray) {
+                    val filesArr = rootObj.getAsJsonArray("files")
+                    if (filesArr.size() > 0) {
+                        val firstFile = filesArr.get(0).asJsonObject
+                        if (firstFile.has("uri") && !firstFile.get("uri").isJsonNull) {
+                            downloadUrl = NuxConfig.getDownloadUrl(firstFile.get("uri").asString)
+                        }
+                        if (firstFile.has("file_name") && !firstFile.get("file_name").isJsonNull) {
+                            fileName = firstFile.get("file_name").asString
+                        }
+                        if (firstFile.has("size") && !firstFile.get("size").isJsonNull) {
+                            fileSize = firstFile.get("size").asLong
                         }
                     }
                 }
 
-                var changelog = root.get("body")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-                if (changelog.isBlank()) {
-                    changelog = "• Pembaruan NUX Launcher fork tersedia di GitHub Releases."
+                // Changelog extraction
+                var changelogText = ""
+                if (rootObj.has("default_body") && rootObj.get("default_body").isJsonObject) {
+                    val defBody = rootObj.getAsJsonObject("default_body")
+                    if (defBody.has("markdown") && !defBody.get("markdown").isJsonNull) {
+                        changelogText = defBody.get("markdown").asString
+                    }
                 }
 
-                val updateAvailable = compareVersions(remoteVersion, localVersion) > 0
-                Result.success(
-                    AndroidUpdateInfo(
-                        code = 0,
-                        version = remoteVersion,
-                        localVersion = localVersion,
-                        localCode = localCode,
-                        createdAt = root.get("published_at")?.takeUnless { it.isJsonNull }?.asString.orEmpty(),
-                        downloadUrl = downloadUrl,
-                        fileName = fileName,
-                        fileSize = fileSize,
-                        changelog = changelog,
-                        isUpdateAvailable = updateAvailable,
-                        forkVersion = remoteVersion,
-                        forkReady = true
-                    )
+                if (changelogText.isBlank() && rootObj.has("bodies") && rootObj.get("bodies").isJsonArray) {
+                    val bodies = rootObj.getAsJsonArray("bodies")
+                    if (bodies.size() > 0) {
+                        val b0 = bodies.get(0).asJsonObject
+                        if (b0.has("markdown") && !b0.get("markdown").isJsonNull) {
+                            changelogText = b0.get("markdown").asString
+                        }
+                    }
+                }
+
+                if (changelogText.isBlank()) {
+                    changelogText = "• Official NUX Launcher Android Release\n• Performance Optimizations & Game Sync Improvements"
+                }
+
+                // Local package info
+                val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                }
+                val localCode = PackageInfoCompat.getLongVersionCode(packageInfo)
+                val localVersionName = (packageInfo.versionName ?: "1.0.4").trim().removePrefix("v")
+
+                val isNewerCode = remoteCode > localCode
+                val isNewerVer = compareVersions(remoteVersion, localVersionName) > 0
+                val isAvailable = isNewerCode || isNewerVer
+
+                val updateInfo = AndroidUpdateInfo(
+                    code = remoteCode,
+                    version = remoteVersion,
+                    localVersion = localVersionName,
+                    localCode = localCode,
+                    createdAt = createdAt,
+                    downloadUrl = downloadUrl,
+                    fileName = fileName,
+                    fileSize = fileSize,
+                    changelog = changelogText,
+                    isUpdateAvailable = isAvailable
                 )
+
+                Result.success(updateInfo)
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Gagal memeriksa versi fork di GitHub: ${e.localizedMessage ?: "koneksi bermasalah"}", e))
+            Result.failure(e)
         }
     }
 
-    private fun fetchForkReleaseVersion(): String {
-        return try {
-            val request = Request.Builder()
-                .url(FORK_RELEASE_ENDPOINT)
-                .header("User-Agent", "NUX-Launcher-Fork")
-                .header("Accept", "application/vnd.github+json")
-                .get()
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return ""
-                val root = JsonParser.parseString(response.body.string()).asJsonObject
-                root.get("tag_name")?.takeUnless { it.isJsonNull }?.asString
-                    ?.trim()?.removePrefix("v") ?: ""
-            }
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    private fun compareVersions(first: String, second: String): Int {
-        val a = first.removePrefix("v").split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-        val b = second.removePrefix("v").split(".").map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
-        val max = maxOf(a.size, b.size)
-
-        for (i in 0 until max) {
-            val x = a.getOrElse(i) { 0 }
-            val y = b.getOrElse(i) { 0 }
-            if (x != y) return x.compareTo(y)
+    private fun compareVersions(ver1: String, ver2: String): Int {
+        val parts1 = ver1.split('.').mapNotNull { it.filter { c -> c.isDigit() }.toIntOrNull() }
+        val parts2 = ver2.split('.').mapNotNull { it.filter { c -> c.isDigit() }.toIntOrNull() }
+        val maxLen = maxOf(parts1.size, parts2.size)
+        for (i in 0 until maxLen) {
+            val p1 = parts1.getOrElse(i) { 0 }
+            val p2 = parts2.getOrElse(i) { 0 }
+            if (p1 != p2) return p1.compareTo(p2)
         }
         return 0
     }
 
     fun openDownloadUrl(context: Context, url: String) {
-        if (url.isBlank()) return
         try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

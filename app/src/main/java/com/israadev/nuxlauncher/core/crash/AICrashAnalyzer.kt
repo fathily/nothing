@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import android.content.Context
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,17 +24,18 @@ sealed class AIStreamState {
     data class Streaming(val fullText: String, val chunk: String) : AIStreamState()
     data class Completed(val fullText: String) : AIStreamState()
     data class Error(val errorMessage: String) : AIStreamState()
+    object QuotaExceeded : AIStreamState()
 }
 
 object AICrashAnalyzer {
-    private val DEFAULT_FALLBACK_KEY: String by lazy {
-        try {
-            String(android.util.Base64.decode("c2stb3ItdjEtYmZiNjRiZTQyMWJlNTU0NjUwY2NlYjAzYjIwMzMyNDAwM2M4MWZmYjIxMmQ1N2Q0ZWM3Y2JlMWVmZWQzMDQ0OQ==", android.util.Base64.NO_WRAP), Charsets.UTF_8)
-        } catch (_: Exception) {
-            ""
-        }
-    }
-    const val DEFAULT_MODEL = "openrouter/free"
+    // No shared API credentials are embedded in public builds.
+    // AI requests use only the API key explicitly configured by the user.
+    val FALLBACK_KEYS: List<String> = emptyList()
+
+    val DEFAULT_FALLBACK_KEY: String
+        get() = ""
+
+    const val DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning:free"
     private const val OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 
     private val httpClient by lazy {
@@ -46,143 +48,198 @@ object AICrashAnalyzer {
 
     private val gson = Gson()
 
-    fun getEffectiveApiKey(settings: LauncherSettings?): String {
+    fun getEffectiveApiKeys(settings: LauncherSettings?): List<String> {
         val userKey = settings?.aiApiKey?.trim() ?: ""
-        return if (userKey.isNotBlank()) userKey else DEFAULT_FALLBACK_KEY
+        return if (userKey.isNotBlank()) listOf(userKey) else emptyList()
+    }
+
+    fun getEffectiveApiKey(settings: LauncherSettings?): String {
+        return getEffectiveApiKeys(settings).firstOrNull() ?: ""
     }
 
     fun getEffectiveModel(settings: LauncherSettings?): String {
         val userModel = settings?.aiModel?.trim() ?: ""
-        if (userModel.isBlank()) return DEFAULT_MODEL
-
-        // Migrate the previously configured Qwen free slug when OpenRouter marks
-        // that specific free variant unavailable for the account/provider.
-        return if (userModel.equals("qwen/qwen3.8-27b:free", ignoreCase = true)) {
-            DEFAULT_MODEL
-        } else {
-            userModel
-        }
+        val isDeprecated = userModel.contains("qwen3.8-27b", ignoreCase = true) ||
+                           userModel.contains("nemotron-3-ultra-550b", ignoreCase = true)
+        return if (userModel.isNotBlank() && !isDeprecated) userModel else DEFAULT_MODEL
     }
 
     /**
-     * Uji koneksi ke AI API (Google Gemini langsung atau OpenRouter) dengan API key dan model yang diberikan.
+     * Uji koneksi ke AI API (Google Gemini langsung atau OpenRouter) dengan failover ke key cadangan jika terkena limit.
      */
     suspend fun testConnection(apiKey: String, model: String): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            val key = if (apiKey.isNotBlank()) apiKey.trim() else DEFAULT_FALLBACK_KEY
-            val m = if (model.isNotBlank()) model.trim() else DEFAULT_MODEL
+        val keysToTry = if (apiKey.isNotBlank()) listOf(apiKey.trim()) else emptyList()
+        if (keysToTry.isEmpty()) {
+            return@withContext Result.failure(Exception("Tambahkan OpenRouter API Key pribadi di Pengaturan untuk mengaktifkan NUX AI."))
+        }
+        val m = if (model.isNotBlank()) model.trim() else DEFAULT_MODEL
+        var lastError: Exception = Exception("Connection failed.")
 
-            if (key.startsWith("AIzaSy")) {
-                // Direct Google Gemini API
-                val geminiModel = if (m.contains("gemini-")) {
-                    m.substringAfter("google/").substringBefore(":").ifBlank { "gemini-1.5-flash" }
-                } else {
-                    "gemini-1.5-flash"
-                }
+        for ((index, key) in keysToTry.withIndex()) {
+            try {
+                if (key.startsWith("AIzaSy")) {
+                    val geminiModel = if (m.contains("gemini-")) {
+                        m.substringAfter("google/").substringBefore(":").ifBlank { "gemini-1.5-flash" }
+                    } else {
+                        "gemini-1.5-flash"
+                    }
 
-                val payload = JsonObject().apply {
-                    add("contents", JsonArray().apply {
-                        add(JsonObject().apply {
-                            add("parts", JsonArray().apply {
-                                add(JsonObject().apply {
-                                    addProperty("text", "Halo, tes koneksi. Jawab: OK")
+                    val payload = JsonObject().apply {
+                        add("contents", JsonArray().apply {
+                            add(JsonObject().apply {
+                                add("parts", JsonArray().apply {
+                                    add(JsonObject().apply {
+                                        addProperty("text", "Halo, tes koneksi. Jawab: OK")
+                                    })
                                 })
                             })
                         })
-                    })
-                }
-
-                val request = Request.Builder()
-                    .url("https://generativelanguage.googleapis.com/v1beta/models/$geminiModel:generateContent?key=$key")
-                    .addHeader("Content-Type", "application/json")
-                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-
-                httpClient.newCall(request).execute().use { response ->
-                    val bodyStr = response.body?.string() ?: ""
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(
-                            Exception("Google Gemini HTTP ${response.code}: ${parseErrorMessage(bodyStr)}")
-                        )
                     }
-                    Result.success("Koneksi berhasil ke Google Gemini API ($geminiModel)!")
-                }
-            } else {
-                // OpenRouter API
-                val payload = JsonObject().apply {
-                    addProperty("model", m)
-                    add("messages", JsonArray().apply {
-                        add(JsonObject().apply {
-                            addProperty("role", "user")
-                            addProperty("content", "Jawab satu kata: OK")
+
+                    val request = Request.Builder()
+                        .url("https://generativelanguage.googleapis.com/v1beta/models/$geminiModel:generateContent?key=$key")
+                        .addHeader("Content-Type", "application/json")
+                        .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+
+                    httpClient.newCall(request).execute().use { response ->
+                        val bodyStr = response.body?.string() ?: ""
+                        if (!response.isSuccessful) {
+                            val err = Exception("Google Gemini HTTP ${response.code}: ${parseErrorMessage(bodyStr)}")
+                            if (response.code == 429 && index < keysToTry.size - 1) {
+                                lastError = err
+                                return@use
+                            }
+                            return@withContext Result.failure(err)
+                        }
+                        return@withContext Result.success("Successfully connected to Google Gemini API ($geminiModel)!")
+                    }
+                } else {
+                    val payload = JsonObject().apply {
+                        addProperty("model", m)
+                        add("messages", JsonArray().apply {
+                            add(JsonObject().apply {
+                                addProperty("role", "user")
+                                addProperty("content", "Jawab satu kata: OK")
+                            })
                         })
-                    })
-                    addProperty("stream", false)
+                        addProperty("stream", false)
+                    }
+
+                    val request = Request.Builder()
+                        .url(OPENROUTER_ENDPOINT)
+                        .addHeader("Authorization", "Bearer $key")
+                        .addHeader("HTTP-Referer", "https://nuxlauncher.site")
+                        .addHeader("X-Title", "NUX Launcher")
+                        .addHeader("Content-Type", "application/json")
+                        .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+
+                    httpClient.newCall(request).execute().use { response ->
+                        val bodyStr = response.body?.string() ?: ""
+                        if (!response.isSuccessful) {
+                            val err = Exception("HTTP ${response.code}: ${parseErrorMessage(bodyStr)}")
+                            if ((response.code == 429 || response.code == 402 || response.code == 403 || response.code == 503) && index < keysToTry.size - 1) {
+                                lastError = err
+                                return@use
+                            }
+                            return@withContext Result.failure(err)
+                        }
+                        val json = JsonParser.parseString(bodyStr).asJsonObject
+                        val choices = json.getAsJsonArray("choices")
+                        val reply = if (choices != null && choices.size() > 0) {
+                            choices[0].asJsonObject.getAsJsonObject("message")?.get("content")?.asString ?: "OK"
+                        } else {
+                            "OK"
+                        }
+                        return@withContext Result.success("Connection successful! Active model: $m ($reply) [Key #${index + 1}]")
+                    }
                 }
-
-                val request = Request.Builder()
-                    .url(OPENROUTER_ENDPOINT)
-                    .addHeader("Authorization", "Bearer $key")
-                    .addHeader("HTTP-Referer", "https://nuxlauncher.site")
-                    .addHeader("X-Title", "NUX Launcher")
-                    .addHeader("Content-Type", "application/json")
-                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-
-                httpClient.newCall(request).execute().use { response ->
-                    val bodyStr = response.body?.string() ?: ""
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(
-                            Exception("HTTP ${response.code}: ${parseErrorMessage(bodyStr)}")
-                        )
-                    }
-                    val json = JsonParser.parseString(bodyStr).asJsonObject
-                    val choices = json.getAsJsonArray("choices")
-                    if (choices != null && choices.size() > 0) {
-                        val reply = choices[0].asJsonObject.getAsJsonObject("message")?.get("content")?.asString ?: "OK"
-                        Result.success("Koneksi berhasil! Model aktif: $m ($reply)")
-                    } else {
-                        Result.success("Koneksi terhubung ke OpenRouter ($m).")
-                    }
+            } catch (e: Exception) {
+                lastError = e
+                if (index < keysToTry.size - 1) {
+                    continue
                 }
             }
-        } catch (e: Exception) {
-            Result.failure(e)
         }
+        Result.failure(lastError)
     }
 
     /**
-     * Menganalisis crash log secara real-time melalui Server-Sent Events (SSE) streaming.
+     * Menganalisis crash log secara real-time melalui Server-Sent Events (SSE) streaming dengan failover multi-key.
      */
     fun analyzeCrashStreaming(
+        context: Context? = null,
         crashInfo: GameCrashInfo,
         settings: LauncherSettings?
     ): Flow<AIStreamState> = flow {
+        if (context != null && !AICrashQuotaManager.hasQuota(context, settings)) {
+            emit(AIStreamState.QuotaExceeded)
+            return@flow
+        }
+
+        if (context != null) {
+            val consumed = AICrashQuotaManager.consumeQuota(context, settings)
+            if (!consumed) {
+                emit(AIStreamState.QuotaExceeded)
+                return@flow
+            }
+        }
+
         emit(AIStreamState.Connecting)
 
-        val apiKey = getEffectiveApiKey(settings)
+        val keysToTry = getEffectiveApiKeys(settings)
+        if (keysToTry.isEmpty()) {
+            emit(AIStreamState.Error("Tambahkan OpenRouter API Key pribadi di Pengaturan agar analisis AI bisa digunakan."))
+            return@flow
+        }
         val model = getEffectiveModel(settings)
-
         val logSnippet = extractMostRelevantLog(crashInfo)
 
+        val modListStr = if (crashInfo.installedMods.isNotEmpty()) {
+            crashInfo.installedMods.joinToString("\n") { "- $it" }
+        } else {
+            "- (No mods installed / Vanilla)"
+        }
+
         val systemPrompt = """
-            Kamu adalah AI Ahli Analisis Crash Minecraft (Android/Pojav/NUX Launcher).
-            Tugasmu: Analisis log error berikut, berikan penjelasan singkat, padat, dan solutif dalam Bahasa Indonesia.
+            Kamu adalah AI Ahli Diagnosa Crash Minecraft Java Edition pada platform Android (NUX Launcher / Pojav runtime).
+            Tugasmu: Analisis error log, metadata versi, mod loader, dan daftar mod yang terpasang dengan teliti.
 
-            Format Output Wajib:
-            🔍 PENYEBAB CRASH:
-            (1-2 kalimat ringkas menjelaskan sumber masalah, misal: mod tidak kompatibel, memori/RAM kurang, renderer Vulkan/Zink error, Java version tidak cocok, atau class not found)
+            ATURAN FORMAT OUTPUT WAJIB (Gunakan Pemformatan Markdown):
 
-            💡 SOLUSI REKOMENDASI:
-            • (Langkah perbaikan praktis 1)
-            • (Langkah perbaikan praktis 2)
-            • (Langkah perbaikan praktis 3 jika relevan)
+            ### 🏷️ STATUS MASALAH:
+            Pilih TEPAT SATU dari dua label ini di baris pertama:
+            - **[BISA DISELESAIKAN SENDIRI]**
+              Gunakan jika masalah berasal dari: mod tidak kompatibel dengan versi Minecraft, Fabric/Forge API belum terpasang, mod bentrok/duplikat, Java runtime salah pilih, alokasi RAM kurang, opsi/shader/resource pack korup, atau kesalahan konfigurasi player.
+            - **[BUG DEVELOPER / LAUNCHER]**
+              Gunakan jika masalah berasal dari: bug internal native C/C++ engine peluncur (Pojav/NUX/Zalith), library Android NDK gagal load/missing, DEX error, segmentation fault pada GL4ES/MobileGlues renderer internal tanpa keterlibatan mod rusak, atau uncaught exception launcher itu sendiri.
 
-            Jangan gunakan kalimat basa-basi seperti "Halo" atau "Semoga membantu". Langsung ke poin.
+            Jika statusnya **[BUG DEVELOPER / LAUNCHER]**, WAJIB sertakan instruksi ini tepat di bawahnya:
+            > ⚠️ **Buka Tiket Pengaduan:** Masalah ini terindikasi sebagai bug internal peluncur/engine. Silakan laporkan dan buka tiket pengaduan di Discord resmi NUX Launcher: **https://discord.gg/UW4wBQg6X5** dengan menyertakan file log ini agar segera diperbaiki oleh developer.
+
+            ---
+
+            ### 🔍 PENYEBAB CRASH
+            (Jelaskan secara ringkas, padat, dan akurat sumber masalahnya berdasarkan log dan mod terpasang. Sebutkan nama mod/library yang bersalah jika ada).
+
+            ### 💡 LANGKAH PERBAIKAN
+            (Berikan 1-3 langkah perbaikan yang jelas, berurutan, dan praktis menggunakan bullet list `- `).
+
+            Hindari basa-basi seperti "Halo", "Semoga membantu", atau penutup bertele-tele. Langsung to the point.
         """.trimIndent()
 
         val userPrompt = """
+            [INFORMASI INSTANCE & LINGKUNGAN]
+            - Instance: ${crashInfo.instanceName}
+            - Versi Minecraft: ${crashInfo.mcVersion}
+            - Mod Loader: ${crashInfo.loader.uppercase()} ${if (!crashInfo.loaderVersion.isNullOrBlank()) "(${crashInfo.loaderVersion})" else ""}
+            - Total Mod Terpasang: ${crashInfo.installedMods.size} mod
+            - Daftar Mod Terpasang:
+            $modListStr
+
             [METADATA CRASH]
+            - Tipe Crash: ${if (crashInfo.isLauncherCrash) "Launcher Internal" else "Minecraft JVM Game"}
             - Exit Code: ${crashInfo.exitCode} (Signal: ${crashInfo.isSignal})
             - Status: ${crashInfo.getStatusBadgeText()}
             - Info: ${crashInfo.getMainMessage()}
@@ -191,164 +248,266 @@ object AICrashAnalyzer {
             $logSnippet
         """.trimIndent()
 
-        if (apiKey.startsWith("AIzaSy")) {
-            val geminiModel = if (model.contains("gemini-")) {
-                model.substringAfter("google/").substringBefore(":").ifBlank { "gemini-1.5-flash" }
-            } else {
-                "gemini-1.5-flash"
-            }
+        var streamSucceeded = false
+        var lastErrorMessage = "Failed to reach AI service."
 
-            val payload = JsonObject().apply {
-                add("system_instruction", JsonObject().apply {
-                    add("parts", JsonArray().apply {
-                        add(JsonObject().apply {
-                            addProperty("text", systemPrompt)
-                        })
-                    })
-                })
-                add("contents", JsonArray().apply {
-                    add(JsonObject().apply {
+        for ((index, currentKey) in keysToTry.withIndex()) {
+            if (currentKey.startsWith("AIzaSy")) {
+                val geminiModel = if (model.contains("gemini-")) {
+                    model.substringAfter("google/").substringBefore(":").ifBlank { "gemini-1.5-flash" }
+                } else {
+                    "gemini-1.5-flash"
+                }
+
+                val payload = JsonObject().apply {
+                    add("system_instruction", JsonObject().apply {
                         add("parts", JsonArray().apply {
                             add(JsonObject().apply {
-                                addProperty("text", userPrompt)
+                                addProperty("text", systemPrompt)
                             })
                         })
                     })
-                })
-            }
+                    add("contents", JsonArray().apply {
+                        add(JsonObject().apply {
+                            add("parts", JsonArray().apply {
+                                add(JsonObject().apply {
+                                    addProperty("text", userPrompt)
+                                })
+                            })
+                        })
+                    })
+                }
 
-            val request = Request.Builder()
-                .url("https://generativelanguage.googleapis.com/v1beta/models/$geminiModel:streamGenerateContent?alt=sse&key=$apiKey")
-                .addHeader("Content-Type", "application/json")
-                .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                .build()
+                val request = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models/$geminiModel:streamGenerateContent?alt=sse&key=$currentKey")
+                    .addHeader("Content-Type", "application/json")
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
 
-            val accumulatedText = StringBuilder()
-            try {
-                httpClient.newCall(request).execute().use { response ->
+                try {
+                    val response = httpClient.newCall(request).execute()
+                    val code = response.code
+
                     if (!response.isSuccessful) {
                         val errBody = response.body?.string() ?: ""
+                        response.close()
                         val msg = parseErrorMessage(errBody)
-                        emit(AIStreamState.Error("Gagal menghubungi Google Gemini (HTTP ${response.code}): $msg"))
-                        return@use
+                        if (code == 429 && index < keysToTry.size - 1) {
+                            android.util.Log.w("AICrashAnalyzer", "Gemini Key #${index + 1} terkena limit (HTTP 429). Mengalihkan ke Key #${index + 2}...")
+                            continue
+                        }
+                        lastErrorMessage = "Failed to contact Google Gemini (HTTP $code): $msg"
+                        if (index < keysToTry.size - 1) continue else break
                     }
 
-                    val source = response.body?.source() ?: run {
-                        emit(AIStreamState.Error("Respon Google Gemini kosong."))
-                        return@use
+                    val source = response.body?.source()
+                    if (source == null) {
+                        response.close()
+                        if (index < keysToTry.size - 1) continue
+                        lastErrorMessage = "Respon Google Gemini kosong."
+                        break
                     }
 
-                    while (!source.exhausted()) {
-                        val line = source.readUtf8Line() ?: break
-                        val trimmed = line.trim()
-                        if (!trimmed.startsWith("data:")) continue
-                        val data = trimmed.removePrefix("data:").trim()
+                    val accumulatedText = StringBuilder()
+                    response.use {
+                        while (!source.exhausted()) {
+                            val line = source.readUtf8Line() ?: break
+                            val trimmed = line.trim()
+                            if (!trimmed.startsWith("data:")) continue
+                            val data = trimmed.removePrefix("data:").trim()
 
-                        try {
-                            val chunkObj = JsonParser.parseString(data).asJsonObject
-                            val candidates = chunkObj.getAsJsonArray("candidates")
-                            if (candidates != null && candidates.size() > 0) {
-                                val content = candidates[0].asJsonObject.getAsJsonObject("content")
-                                val parts = content?.getAsJsonArray("parts")
-                                if (parts != null && parts.size() > 0) {
-                                    val text = parts[0].asJsonObject.get("text")?.asString ?: ""
-                                    if (text.isNotEmpty()) {
-                                        accumulatedText.append(text)
-                                        emit(AIStreamState.Streaming(accumulatedText.toString(), text))
+                            try {
+                                val chunkObj = JsonParser.parseString(data).asJsonObject
+                                val candidates = chunkObj.getAsJsonArray("candidates")
+                                if (candidates != null && candidates.size() > 0) {
+                                    val content = candidates[0].asJsonObject.getAsJsonObject("content")
+                                    val parts = content?.getAsJsonArray("parts")
+                                    if (parts != null && parts.size() > 0) {
+                                        val text = parts[0].asJsonObject.get("text")?.asString ?: ""
+                                        if (text.isNotEmpty()) {
+                                            accumulatedText.append(text)
+                                            emit(AIStreamState.Streaming(accumulatedText.toString(), text))
+                                        }
                                     }
                                 }
-                            }
-                        } catch (_: Exception) {}
+                            } catch (_: Exception) {}
+                        }
                     }
 
                     if (accumulatedText.isNotEmpty()) {
                         emit(AIStreamState.Completed(accumulatedText.toString()))
+                        streamSucceeded = true
+                        break
                     } else {
-                        emit(AIStreamState.Error("Google Gemini tidak mengembalikan analisis untuk log ini."))
+                        if (index < keysToTry.size - 1) continue
+                        lastErrorMessage = "Google Gemini returned no analysis for this log."
                     }
+                } catch (e: Exception) {
+                    if (index < keysToTry.size - 1) {
+                        android.util.Log.w("AICrashAnalyzer", "Koneksi Gemini Key #${index + 1} terputus (${e.message}). Mengalihkan ke Key #${index + 2}...")
+                        continue
+                    }
+                    lastErrorMessage = "Koneksi Google Gemini terputus: ${e.localizedMessage ?: "Jaringan tidak stabil"}"
                 }
-            } catch (e: Exception) {
-                emit(AIStreamState.Error("Koneksi Google Gemini terputus: ${e.localizedMessage ?: "Jaringan tidak stabil"}"))
-            }
-            return@flow
-        }
-
-        val payload = JsonObject().apply {
-            addProperty("model", model)
-            add("messages", JsonArray().apply {
-                add(JsonObject().apply {
-                    addProperty("role", "system")
-                    addProperty("content", systemPrompt)
-                })
-                add(JsonObject().apply {
-                    addProperty("role", "user")
-                    addProperty("content", userPrompt)
-                })
-            })
-            addProperty("stream", true)
-        }
-
-        val request = Request.Builder()
-            .url(OPENROUTER_ENDPOINT)
-            .addHeader("Authorization", "Bearer $apiKey")
-            .addHeader("HTTP-Referer", "https://nuxlauncher.site")
-            .addHeader("X-Title", "NUX Launcher")
-            .addHeader("Content-Type", "application/json")
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        val accumulatedText = StringBuilder()
-
-        try {
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val errBody = response.body?.string() ?: ""
-                    val msg = parseErrorMessage(errBody)
-                    emit(AIStreamState.Error("Gagal menghubungi AI (HTTP ${response.code}): $msg"))
-                    return@use
+            } else {
+                // OpenRouter API with 3-key failover
+                val payload = JsonObject().apply {
+                    addProperty("model", model)
+                    add("messages", JsonArray().apply {
+                        add(JsonObject().apply {
+                            addProperty("role", "system")
+                            addProperty("content", systemPrompt)
+                        })
+                        add(JsonObject().apply {
+                            addProperty("role", "user")
+                            addProperty("content", userPrompt)
+                        })
+                    })
+                    addProperty("stream", true)
                 }
 
-                val source = response.body?.source() ?: run {
-                    emit(AIStreamState.Error("Respon server AI kosong."))
-                    return@use
-                }
+                val request = Request.Builder()
+                    .url(OPENROUTER_ENDPOINT)
+                    .addHeader("Authorization", "Bearer $currentKey")
+                    .addHeader("HTTP-Referer", "https://nuxlauncher.site")
+                    .addHeader("X-Title", "NUX Launcher")
+                    .addHeader("Content-Type", "application/json")
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
 
-                while (!source.exhausted()) {
-                    val line = source.readUtf8Line() ?: break
-                    val trimmed = line.trim()
-                    if (!trimmed.startsWith("data:")) continue
+                try {
+                    val response = httpClient.newCall(request).execute()
+                    val code = response.code
 
-                    val data = trimmed.removePrefix("data:").trim()
-                    if (data == "[DONE]") {
+                    if (!response.isSuccessful) {
+                        val errBody = response.body?.string() ?: ""
+                        response.close()
+                        val msg = parseErrorMessage(errBody)
+
+                        val isModelUnavailable = code == 404 ||
+                                errBody.contains("unavailable", ignoreCase = true) ||
+                                errBody.contains("No endpoints", ignoreCase = true)
+
+                        if (isModelUnavailable && payload.get("model")?.asString != DEFAULT_MODEL) {
+                            android.util.Log.w("AICrashAnalyzer", "Model ${payload.get("model")?.asString} is unavailable ($code), automatically falling back to $DEFAULT_MODEL...")
+                            payload.addProperty("model", DEFAULT_MODEL)
+                            val fbReq = Request.Builder()
+                                .url(OPENROUTER_ENDPOINT)
+                                .addHeader("Authorization", "Bearer $currentKey")
+                                .addHeader("HTTP-Referer", "https://nuxlauncher.site")
+                                .addHeader("X-Title", "NUX Launcher")
+                                .addHeader("Content-Type", "application/json")
+                                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                                .build()
+                            val fbResp = httpClient.newCall(fbReq).execute()
+                            if (fbResp.isSuccessful) {
+                                val fbSource = fbResp.body?.source()
+                                if (fbSource != null) {
+                                    val fbAccumulated = StringBuilder()
+                                    fbResp.use {
+                                        while (!fbSource.exhausted()) {
+                                            val fbLine = fbSource.readUtf8Line() ?: break
+                                            val fbTrimmed = fbLine.trim()
+                                            if (!fbTrimmed.startsWith("data:")) continue
+                                            val fbData = fbTrimmed.removePrefix("data:").trim()
+                                            if (fbData == "[DONE]") break
+                                            try {
+                                                val chunkObj = JsonParser.parseString(fbData).asJsonObject
+                                                val choices = chunkObj.getAsJsonArray("choices")
+                                                if (choices != null && choices.size() > 0) {
+                                                    val delta = choices[0].asJsonObject.getAsJsonObject("delta")
+                                                    if (delta != null && delta.has("content")) {
+                                                        val contentChunk = delta.get("content").asString
+                                                        if (!contentChunk.isNullOrEmpty()) {
+                                                            fbAccumulated.append(contentChunk)
+                                                            emit(AIStreamState.Streaming(fbAccumulated.toString(), contentChunk))
+                                                        }
+                                                    }
+                                                }
+                                            } catch (_: Exception) {}
+                                        }
+                                    }
+                                    if (fbAccumulated.isNotEmpty()) {
+                                        emit(AIStreamState.Completed(fbAccumulated.toString()))
+                                        streamSucceeded = true
+                                        break
+                                    }
+                                }
+                            } else {
+                                fbResp.close()
+                            }
+                        }
+
+                        val isLimitOrRecoverable = code == 429 || code == 402 || code == 503 || code == 401 || code == 403
+
+                        if (isLimitOrRecoverable && index < keysToTry.size - 1) {
+                            android.util.Log.w("AICrashAnalyzer", "OpenRouter Key #${index + 1} terkena limit/error (HTTP $code: $msg). Mengalihkan otomatis ke Key #${index + 2}...")
+                            continue // Failover to next key!
+                        } else {
+                            lastErrorMessage = "Failed to contact AI service (HTTP $code): $msg"
+                            if (index < keysToTry.size - 1) continue else break
+                        }
+                    }
+
+                    val source = response.body?.source()
+                    if (source == null) {
+                        response.close()
+                        if (index < keysToTry.size - 1) continue
+                        lastErrorMessage = "Respon server AI kosong."
                         break
                     }
 
-                    try {
-                        val chunkObj = JsonParser.parseString(data).asJsonObject
-                        val choices = chunkObj.getAsJsonArray("choices")
-                        if (choices != null && choices.size() > 0) {
-                            val delta = choices[0].asJsonObject.getAsJsonObject("delta")
-                            if (delta != null && delta.has("content")) {
-                                val contentChunk = delta.get("content").asString
-                                if (!contentChunk.isNullOrEmpty()) {
-                                    accumulatedText.append(contentChunk)
-                                    emit(AIStreamState.Streaming(accumulatedText.toString(), contentChunk))
-                                }
-                            }
-                        }
-                    } catch (_: Exception) {
-                        // Skip malformed chunk
-                    }
-                }
+                    val accumulatedText = StringBuilder()
+                    response.use {
+                        while (!source.exhausted()) {
+                            val line = source.readUtf8Line() ?: break
+                            val trimmed = line.trim()
+                            if (!trimmed.startsWith("data:")) continue
 
-                if (accumulatedText.isNotEmpty()) {
-                    emit(AIStreamState.Completed(accumulatedText.toString()))
-                } else {
-                    emit(AIStreamState.Error("AI tidak mengembalikan analisis untuk log ini."))
+                            val data = trimmed.removePrefix("data:").trim()
+                            if (data == "[DONE]") {
+                                break
+                            }
+
+                            try {
+                                val chunkObj = JsonParser.parseString(data).asJsonObject
+                                val choices = chunkObj.getAsJsonArray("choices")
+                                if (choices != null && choices.size() > 0) {
+                                    val delta = choices[0].asJsonObject.getAsJsonObject("delta")
+                                    if (delta != null && delta.has("content")) {
+                                        val contentChunk = delta.get("content").asString
+                                        if (!contentChunk.isNullOrEmpty()) {
+                                            accumulatedText.append(contentChunk)
+                                            emit(AIStreamState.Streaming(accumulatedText.toString(), contentChunk))
+                                        }
+                                    }
+                                }
+                            } catch (_: Exception) {}
+                        }
+                    }
+
+                    if (accumulatedText.isNotEmpty()) {
+                        emit(AIStreamState.Completed(accumulatedText.toString()))
+                        streamSucceeded = true
+                        break // Succeeded!
+                    } else {
+                        if (index < keysToTry.size - 1) {
+                            continue
+                        }
+                        lastErrorMessage = "AI returned no analysis for this log."
+                    }
+                } catch (e: Exception) {
+                    if (index < keysToTry.size - 1) {
+                        android.util.Log.w("AICrashAnalyzer", "Koneksi Key #${index + 1} terputus (${e.message}). Mengalihkan ke Key #${index + 2}...")
+                        continue
+                    }
+                    lastErrorMessage = "Koneksi terputus: ${e.localizedMessage ?: "Jaringan tidak stabil"}"
                 }
             }
-        } catch (e: Exception) {
-            emit(AIStreamState.Error("Koneksi terputus: ${e.localizedMessage ?: "Jaringan tidak stabil"}"))
+        }
+
+        if (!streamSucceeded) {
+            emit(AIStreamState.Error(lastErrorMessage))
         }
     }.flowOn(Dispatchers.IO)
 

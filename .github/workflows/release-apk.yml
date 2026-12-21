@@ -1,9 +1,6 @@
-name: Signed NUX Fork Release
+name: Legacy Signed Universal Release (manual)
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version:
