@@ -4,7 +4,6 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.israadev.nuxlauncher.BuildConfig
 import com.israadev.nuxlauncher.core.models.LauncherSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -29,22 +28,12 @@ sealed class AIStreamState {
 }
 
 object AICrashAnalyzer {
-    private fun decodeKey(b64: String): String {
-        return try {
-            String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), Charsets.UTF_8).trim()
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    val FALLBACK_KEYS: List<String> = listOf(
-        BuildConfig.DEFAULT_AI_API_KEY.trim().ifBlank { decodeKey("c2stb3ItdjEtYmZiNjRiZTQyMWJlNTU0NjUwY2NlYjAzYjIwMzMyNDAwM2M4MWZmYjIxMmQ1N2Q0ZWM3Y2JlMWVmZWQzMDQ0OQ==") },
-        BuildConfig.DEFAULT_AI_API_KEY_2.trim().ifBlank { decodeKey("c2stb3ItdjEtM2NlOTM5MDNhMjBkNzhlZDU5MDViMDBkOTk4MTFmNDcyNTljZTg4NDgzOTAwMzc1N2VkYWUxOGFiODU2MjNjZA==") },
-        BuildConfig.DEFAULT_AI_API_KEY_3.trim().ifBlank { decodeKey("c2stb3ItdjEtY2ZkMzkxOGRiN2U4MDE5NjgzZWYxNGZmMjZiZTRhODg5YTU0MTM0MTY1YTI0YTBjMGE1N2FkMmY4Nzk0MDMwOQ==") }
-    ).filter { it.isNotBlank() }
+    // No shared API credentials are embedded in public builds.
+    // AI requests use only the API key explicitly configured by the user.
+    val FALLBACK_KEYS: List<String> = emptyList()
 
     val DEFAULT_FALLBACK_KEY: String
-        get() = FALLBACK_KEYS.firstOrNull() ?: ""
+        get() = ""
 
     const val DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning:free"
     private const val OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
@@ -61,11 +50,7 @@ object AICrashAnalyzer {
 
     fun getEffectiveApiKeys(settings: LauncherSettings?): List<String> {
         val userKey = settings?.aiApiKey?.trim() ?: ""
-        return if (userKey.isNotBlank()) {
-            listOf(userKey) + FALLBACK_KEYS.filter { it != userKey }
-        } else {
-            FALLBACK_KEYS
-        }
+        return if (userKey.isNotBlank()) listOf(userKey) else emptyList()
     }
 
     fun getEffectiveApiKey(settings: LauncherSettings?): String {
@@ -83,7 +68,10 @@ object AICrashAnalyzer {
      * Uji koneksi ke AI API (Google Gemini langsung atau OpenRouter) dengan failover ke key cadangan jika terkena limit.
      */
     suspend fun testConnection(apiKey: String, model: String): Result<String> = withContext(Dispatchers.IO) {
-        val keysToTry = if (apiKey.isNotBlank()) listOf(apiKey.trim()) else FALLBACK_KEYS
+        val keysToTry = if (apiKey.isNotBlank()) listOf(apiKey.trim()) else emptyList()
+        if (keysToTry.isEmpty()) {
+            return@withContext Result.failure(Exception("Tambahkan OpenRouter API Key pribadi di Pengaturan untuk mengaktifkan NUX AI."))
+        }
         val m = if (model.isNotBlank()) model.trim() else DEFAULT_MODEL
         var lastError: Exception = Exception("Connection failed.")
 
