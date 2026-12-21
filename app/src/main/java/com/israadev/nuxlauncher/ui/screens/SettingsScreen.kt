@@ -1,5 +1,7 @@
 package com.israadev.nuxlauncher.ui.screens
 
+import com.israadev.nuxlauncher.core.feature.NuxFeatureAccess
+
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -665,31 +667,39 @@ fun SettingsScreen(
                             ) {
                                 Text("License Status", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = NuxColors.GrayNeutral)
                                 val isVip = launcherUser?.isActivated == true
+                                val isLocalUnlock = NuxFeatureAccess.isLocalUnlimitedMode() && !isVip
                                 val tierText = if (isVip) {
                                     when (launcherUser?.tier?.lowercase()) {
                                         "monthly" -> "MONTHLY PREMIUM"
                                         "yearly" -> "YEARLY PREMIUM"
                                         else -> "LIFETIME PREMIUM"
                                     }
+                                } else if (isLocalUnlock) {
+                                    "LOCAL UNLIMITED"
                                 } else {
                                     "FREE MEMBER"
                                 }
                                 NuxBadge(
                                     text = tierText,
-                                    backgroundColor = if (isVip) Color(0xFFF59E0B).copy(alpha = 0.2f) else NuxColors.SurfaceElevated,
-                                    textColor = if (isVip) Color(0xFFFBBF24) else Color(0xFF94A3B8)
+                                    backgroundColor = if (isVip || isLocalUnlock) Color(0xFFF59E0B).copy(alpha = 0.2f) else NuxColors.SurfaceElevated,
+                                    textColor = if (isVip || isLocalUnlock) Color(0xFFFBBF24) else Color(0xFF94A3B8)
                                 )
                             }
 
                             // Tombol Buka Showcase & Upgrade NUX Premium
                             val isUserVip = launcherUser?.isActivated == true
+                            val hasLocalUnlock = NuxFeatureAccess.isLocalUnlimitedMode() && !isUserVip
                             NuxButton(
                                 onClick = {
-                                    premiumInitialPrompt = if (isUserVip) "Your NUX Premium status is currently active!" else null
+                                    premiumInitialPrompt = when {
+                                        isUserVip -> "Your NUX Premium status is currently active!"
+                                        hasLocalUnlock -> "Local unlimited mode is active. Local feature limits are disabled; online services still need a backend."
+                                        else -> null
+                                    }
                                     showPremiumDialog = true
                                 },
-                                backgroundColor = if (isUserVip) Color(0xFF1E1710) else Color(0xFFF59E0B),
-                                contentColor = if (isUserVip) Color(0xFFFBBF24) else Color.Black,
+                                backgroundColor = if (isUserVip || hasLocalUnlock) Color(0xFF1E1710) else Color(0xFFF59E0B),
+                                contentColor = if (isUserVip || hasLocalUnlock) Color(0xFFFBBF24) else Color.Black,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(30.dp)
@@ -698,7 +708,7 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    if (isUserVip) {
+                                    if (isUserVip || hasLocalUnlock) {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_vip_crown),
                                             contentDescription = null,
@@ -714,7 +724,7 @@ fun SettingsScreen(
                                         )
                                     }
                                     Text(
-                                        text = if (isUserVip) "PREMIUM STATUS & MANAGE KEY" else "UPGRADE TO NUX PREMIUM",
+                                        text = if (isUserVip) "PREMIUM STATUS & MANAGE KEY" else if (hasLocalUnlock) "LOCAL UNLIMITED FEATURES" else "UPGRADE TO NUX PREMIUM",
                                         fontWeight = FontWeight.Black,
                                         fontSize = 9.sp
                                     )
