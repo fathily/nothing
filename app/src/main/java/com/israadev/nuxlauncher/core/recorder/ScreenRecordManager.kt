@@ -1,5 +1,7 @@
 package com.israadev.nuxlauncher.core.recorder
 
+import com.israadev.nuxlauncher.core.feature.NuxFeatureAccess
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -26,11 +28,7 @@ object ScreenRecordManager {
      * Exclusive feature for NUX Premium members
      */
     fun isUserPremium(): Boolean {
-        if (AccountManager.isSessionActivated()) return true
-        if (AccountManager.launcherUser.value?.isActivated == true) return true
-        if (AccountManager.accounts.value.any { it.isActivated }) return true
-        if (AccountManager.currentAccount.value?.isActivated == true) return true
-        return false
+        return NuxFeatureAccess.hasPremiumAccess()
     }
 
     fun startRecording(
