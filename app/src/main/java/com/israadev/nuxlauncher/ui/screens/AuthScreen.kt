@@ -445,7 +445,7 @@ fun AuthScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Default.SportsEsports, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 Text(
-                                    text = tr("auth.btn_sign_in"),
+                                    text = tr("auth.btn_login"),
                                     fontWeight = FontWeight.Black,
                                     fontSize = 13.sp,
                                     color = Color.White
