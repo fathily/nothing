@@ -1,5 +1,7 @@
 package com.israadev.nuxlauncher.ui.screens
 
+import com.israadev.nuxlauncher.core.feature.NuxFeatureAccess
+
 import android.media.MediaMetadataRetriever
 import android.widget.Toast
 import java.io.File
@@ -113,7 +115,7 @@ fun DashboardScreen() {
     val pendingImport by NuxAddonImportManager.pendingImport.collectAsState()
 
     val handleRequestCreateInstance = {
-        if (instances.size >= 3 && launcherUser?.isActivated != true) {
+        if (instances.size >= 3 && !NuxFeatureAccess.hasPremiumAccess()) {
             premiumInitialPrompt = "Free accounts are limited to a maximum of 3 instances. Upgrade to NUX Premium to create unlimited instances!"
             showPremiumDialog = true
         } else {
