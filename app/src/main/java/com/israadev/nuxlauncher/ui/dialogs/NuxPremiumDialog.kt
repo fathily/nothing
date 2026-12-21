@@ -1,5 +1,7 @@
 package com.israadev.nuxlauncher.ui.dialogs
 
+import com.israadev.nuxlauncher.core.feature.NuxFeatureAccess
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -123,8 +125,16 @@ fun NuxPremiumDialog(
     var subscriptionInfo by remember { mutableStateOf<SubscriptionInfo?>(null) }
     var isRefreshingInfo by remember { mutableStateOf(false) }
 
-    val isUserPremium = launcherUser?.isActivated == true || subscriptionInfo?.isActivated == true
-    val activeTier = (subscriptionInfo?.tier ?: launcherUser?.tier ?: "unactivated").lowercase()
+    val hasVerifiedVip = launcherUser?.isActivated == true || subscriptionInfo?.isActivated == true
+    val isLocalUnlimitedMode = NuxFeatureAccess.isLocalUnlimitedMode()
+    val isUserPremium = hasVerifiedVip || NuxFeatureAccess.hasPremiumAccess()
+    val activeTier = if (hasVerifiedVip) {
+        (subscriptionInfo?.tier ?: launcherUser?.tier ?: "unactivated").lowercase()
+    } else if (isLocalUnlimitedMode) {
+        "local"
+    } else {
+        "unactivated"
+    }
 
     // Tier-based theme styling
     val isLifetime = activeTier == "lifetime"
@@ -230,16 +240,18 @@ fun NuxPremiumDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             NuxBadge(
-                                text = if (isUserPremium) "PREMIUM ACTIVE" else "UPGRADE",
+                                text = if (isLocalUnlimitedMode && !hasVerifiedVip) "LOCAL UNLIMITED" else if (isUserPremium) "PREMIUM ACTIVE" else "UPGRADE",
                                 backgroundColor = if (isUserPremium) themeAccentColor.copy(alpha = 0.25f) else Color(0xFFF59E0B).copy(alpha = 0.2f),
                                 textColor = if (isUserPremium) themeAccentColor else Color(0xFFFBBF24)
                             )
                         }
                         Text(
-                            text = if (isUserPremium)
-                                "Premium Membership active • All 7 exclusive features, Voice Rooms, & unlimited slots unlocked"
+                            text = if (isLocalUnlimitedMode && !hasVerifiedVip)
+                                "All client-side limits are unlocked locally. Online services still require a working backend."
+                            else if (isUserPremium)
+                                "Premium Membership active • All exclusive features and unlimited slots unlocked"
                             else
-                                "Unlock all 7 exclusive features, multiplayer Voice Rooms, and unlimited slots",
+                                "Unlock all exclusive features, multiplayer Voice Rooms, and unlimited slots",
                             color = NuxColors.GrayNeutral,
                             fontSize = 8.5.sp
                         )
@@ -420,15 +432,20 @@ fun NuxPremiumDialog(
                         // ==========================================
                         // STATE A: DETAIL PREMIUM AKTIF (VIP PASSPORT)
                         // ==========================================
-                        val effectiveExpiresAt = subscriptionInfo?.expiresAt ?: launcherUser?.expiresAt
-                        val effectiveActivatedAt = subscriptionInfo?.activatedAt ?: launcherUser?.activatedAt
-                        val effectiveKey = subscriptionInfo?.redeemedKey ?: launcherUser?.redeemedKey
-                        val (expiryDateStr, expiryRemainingStr) = formatExpiry(effectiveExpiresAt)
-                        val activatedDateStr = formatTimestamp(effectiveActivatedAt)
+                        val effectiveExpiresAt = if (hasVerifiedVip) subscriptionInfo?.expiresAt ?: launcherUser?.expiresAt else null
+                        val effectiveActivatedAt = if (hasVerifiedVip) subscriptionInfo?.activatedAt ?: launcherUser?.activatedAt else null
+                        val effectiveKey = if (hasVerifiedVip) subscriptionInfo?.redeemedKey ?: launcherUser?.redeemedKey else null
+                        val (expiryDateStr, expiryRemainingStr) = if (isLocalUnlimitedMode && !hasVerifiedVip) {
+                            "UNLIMITED (LOCAL)" to "No NUX backend required"
+                        } else {
+                            formatExpiry(effectiveExpiresAt)
+                        }
+                        val activatedDateStr = if (isLocalUnlimitedMode && !hasVerifiedVip) "Local mode enabled" else formatTimestamp(effectiveActivatedAt)
 
                         val tierDisplayName = when (activeTier) {
                             "monthly" -> "MONTHLY PREMIUM (1 MONTH)"
                             "yearly" -> "YEARLY PREMIUM (1 YEAR)"
+                            "local" -> "LOCAL UNLIMITED ACCESS"
                             else -> "LIFETIME PREMIUM (PERMANENT)"
                         }
 
@@ -539,7 +556,7 @@ fun NuxPremiumDialog(
                                         icon = Icons.Outlined.Verified,
                                         label = "ACTIVATED ON",
                                         primaryValue = activatedDateStr,
-                                        secondaryValue = "Server Verified",
+                                        secondaryValue = if (isLocalUnlimitedMode && !hasVerifiedVip) "Local feature unlock" else "Server Verified",
                                         accentColor = NuxColors.MintGreen,
                                         modifier = Modifier.weight(1f)
                                     )
