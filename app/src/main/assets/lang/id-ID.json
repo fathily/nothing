@@ -45,7 +45,9 @@
     "uninstall": "Copot",
     "coming_soon": "Segera hadir di perangkat mobile!",
     "previous": "« Sebelumnya",
-    "unlimited": "TANPA BATAS"
+    "unlimited": "TANPA BATAS",
+    "selected": "Dipilih",
+    "add": "Tambah"
   },
   "sidebar": {
     "home": "Dashboard",
@@ -54,7 +56,8 @@
     "mods": "Mod & Addon",
     "ai": "AI Assistant",
     "friends": "Teman & Suara",
-    "about": "Tentang"
+    "about": "Tentang",
+    "logout": "Keluar"
   },
   "auth": {
     "tag_client": "NUX CLIENT",
@@ -129,7 +132,16 @@
     "instance_updated_toast": "Instance %s berhasil diperbarui!",
     "instance_deleted_toast": "Instance %s berhasil dihapus!",
     "video_updated_toast": "Animasi latar belakang berhasil diperbarui!",
-    "video_too_long_toast": "Durasi video terlalu panjang (%ds)! Maksimal 20 detik."
+    "video_too_long_toast": "Durasi video terlalu panjang (%ds)! Maksimal 20 detik.",
+    "title": "DASHBOARD",
+    "select_account": "Pilih akun Minecraft",
+    "select_version": "Pilih versi Minecraft",
+    "toast_select_account": "Pilih akun terlebih dahulu.",
+    "download_preparing_openjdk": "Menyiapkan Java Runtime...",
+    "toast_install_complete": "Instalasi selesai.",
+    "toast_download_failed": "Unduhan gagal: %s",
+    "toast_launching": "Menjalankan Minecraft...",
+    "toast_openjdk_failed": "Gagal menyiapkan Java Runtime."
   },
   "settings": {
     "title": "PENGATURAN",
@@ -207,7 +219,9 @@
     "ai_tips_content": "1. Buka openrouter.ai di peramban dan buat akun / masuk\n2. Buat API Key di menu 'Keys' (dimulai dengan 'sk-or-v1-...')\n3. Salin dan tempel ke kolom API Key di sebelah kiri\n4. Nikmati kuota khusus berkecepatan tinggi dengan model AI terbaik!",
     "adreno_warning_title": "PERINGATAN DRIVER ADRENO",
     "adreno_warning_desc": "Launcher mendeteksi GPU Adreno. Mengaktifkan opsi ini dapat menyebabkan renderer Zink tidak berfungsi atau mengalami crash. Apakah Anda yakin ingin melanjutkan?",
-    "btn_enable": "AKTIFKAN"
+    "btn_enable": "AKTIFKAN",
+    "btn_change_avatar": "UBAH FOTO PROFIL",
+    "card_change_username": "GANTI NAMA PENGGUNA"
   },
   "accounts": {
     "title": "PROFIL MINECRAFT",
@@ -231,7 +245,22 @@
     "ms_waiting": "Menunggu konfirmasi masuk dari peramban...",
     "btn_generate_ms_code": "BUAT KODE MASUK MICROSOFT",
     "elyby_desc": "Masuk dengan akun Ely.by untuk menggunakan skin dan jubah khusus di server yang didukung.",
-    "btn_login_elyby": "MASUK DENGAN ELY.BY"
+    "btn_login_elyby": "MASUK DENGAN ELY.BY",
+    "btn_add_account": "+ TAMBAH AKUN",
+    "type_microsoft": "MICROSOFT",
+    "type_elyby": "ELY.BY",
+    "type_offline": "OFFLINE",
+    "no_profile_selected": "BELUM ADA PROFIL DIPILIH",
+    "no_profile_hint": "Pilih profil Minecraft di daftar akun.",
+    "account_roster": "DAFTAR AKUN MINECRAFT",
+    "switch_hint": "Pilih akun untuk beralih.",
+    "empty_accounts": "Belum ada akun Minecraft. Tambahkan akun untuk mulai bermain.",
+    "btn_wardrobe": "SKIN & JUBAH",
+    "delete_confirm_title": "Hapus akun?",
+    "delete_confirm_desc": "Yakin ingin menghapus akun %s dari perangkat ini?",
+    "dialog_add_title": "TAMBAH AKUN MINECRAFT",
+    "offline_username_placeholder": "Masukkan nama player",
+    "btn_save_account": "SIMPAN AKUN"
   },
   "wardrobe": {
     "title": "WARDROBE SKIN & CAPE",
@@ -453,7 +482,13 @@
     "btn_discord_ticket": "BUKA TIKET DISCORD",
     "quota_reached_title": "KUOTA AI HARIAN TERCAPAI",
     "read_license": "BACA TEKS LISENSI RESMI GNU GPL-3.0",
-    "save_config": "SIMPAN KONFIGURASI"
+    "save_config": "SIMPAN KONFIGURASI",
+    "add_instance": {
+      "toast_created": "Instance berhasil dibuat."
+    },
+    "delete_instance": {
+      "toast_deleted": "Instance berhasil dihapus."
+    }
   },
   "announcement": {
     "title": "Pemberitahuan",
