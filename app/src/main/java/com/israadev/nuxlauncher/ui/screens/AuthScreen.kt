@@ -100,6 +100,68 @@ fun AuthScreen(
         }
     }
 
+
+    // Local guest entry: no remote auth server required.
+    if (true) {
+        val cleanName = username.trim()
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(NuxColors.Background)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("NUX LAUNCHER", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Masuk dengan nama player", color = NuxColors.MintGreen, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(22.dp))
+            AuthInputField(
+                value = username,
+                onValueChange = { username = it; errorMessage = "" },
+                label = "NAMA PLAYER",
+                placeholder = "Masukkan nama Minecraft",
+                leadingIcon = Icons.Default.Person
+            )
+            if (errorMessage.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(errorMessage, color = Color(0xFFFDA4AF), fontSize = 12.sp)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            NuxButton(
+                onClick = {
+                    val name = username.trim()
+                    if (!name.matches(Regex("[A-Za-z0-9_]{3,16}"))) {
+                        errorMessage = "Nama harus 3–16 karakter: huruf, angka, atau underscore."
+                        return@NuxButton
+                    }
+                    val guestUser = AuthUser(
+                        uid = java.util.UUID.randomUUID().toString(),
+                        username = name,
+                        email = "",
+                        isActivated = false,
+                        tier = "guest"
+                    )
+                    AccountManager.saveAuthUser(context, guestUser)
+                    AccountManager.addAccount(context, AccountManager.createGuestAccount(name))
+                    onAuthSuccess()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                backgroundColor = NuxColors.ForestGreen,
+                contentColor = Color.White
+            ) {
+                Text("MASUK", fontWeight = FontWeight.Black, fontSize = 14.sp, color = Color.White)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                "Mode offline • Profil disimpan di perangkat",
+                color = Color(0xFF9CA3AF),
+                fontSize = 11.sp
+            )
+        }
+        return
+    }
+
     // Two-Column Landscape Console Layout
     Row(
         modifier = modifier
