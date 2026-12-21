@@ -47,7 +47,8 @@
     "previous": "« Previous",
     "unlimited": "UNLIMITED",
     "selected": "Selected",
-    "add": "Add"
+    "add": "Add",
+    "diagnostics": "Diagnostics"
   },
   "sidebar": {
     "home": "Dashboard",
