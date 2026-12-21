@@ -189,6 +189,10 @@ object AICrashAnalyzer {
         emit(AIStreamState.Connecting)
 
         val keysToTry = getEffectiveApiKeys(settings)
+        if (keysToTry.isEmpty()) {
+            emit(AIStreamState.Error("Tambahkan OpenRouter API Key pribadi di Pengaturan agar analisis AI bisa digunakan."))
+            return@flow
+        }
         val model = getEffectiveModel(settings)
         val logSnippet = extractMostRelevantLog(crashInfo)
 
