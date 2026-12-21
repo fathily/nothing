@@ -22,6 +22,16 @@ jobs:
       matrix:
         abi: [universal, arm64, arm32]
     steps:
+      - name: Ensure stable release source
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$REF_NAME" != "refs/heads/main" ]; then
+            echo "::error::Run the stable release workflow from main, or push the v1.1.7 tag after merging the verified changes."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v4
 
