@@ -1,5 +1,7 @@
 package com.israadev.nuxlauncher.core.download
 
+import com.israadev.nuxlauncher.core.feature.NuxFeatureAccess
+
 import android.content.Context
 import com.google.gson.Gson
 import com.israadev.nuxlauncher.core.instance.InstanceManager
@@ -93,7 +95,7 @@ class MinecraftDownloader(
             val libDir = InstanceManager.getLibrariesDir(context)
             if (!libDir.exists()) libDir.mkdirs()
 
-            val isPremium = com.israadev.nuxlauncher.core.account.AccountManager.launcherUser.value?.isActivated == true
+            val isPremium = NuxFeatureAccess.hasPremiumAccess()
             val libThreads = if (isPremium) 48 else 20
 
             val totalLibs = allowedLibs.size
