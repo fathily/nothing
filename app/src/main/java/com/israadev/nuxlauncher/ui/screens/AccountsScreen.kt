@@ -1,5 +1,7 @@
 package com.israadev.nuxlauncher.ui.screens
 
+import com.israadev.nuxlauncher.core.feature.NuxFeatureAccess
+
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -167,7 +169,7 @@ fun AccountsScreen(
                     .background(NuxColors.ForestGreen.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
                     .border(1.dp, NuxColors.ForestGreen.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
                     .clickable {
-                        if (accounts.size >= 2 && launcherUser?.isActivated != true) {
+                        if (accounts.size >= 2 && !NuxFeatureAccess.hasPremiumAccess()) {
                             premiumInitialPrompt = "Free users are limited to 2 saved accounts. Upgrade to NUX Premium to save and switch unlimited accounts!"
                             showPremiumDialog = true
                         } else {
