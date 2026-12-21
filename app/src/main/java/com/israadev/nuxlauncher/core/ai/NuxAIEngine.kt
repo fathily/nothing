@@ -155,6 +155,10 @@ object NuxAIEngine {
         emit(AIStreamState.Connecting)
 
         val keysToTry = AICrashAnalyzer.getEffectiveApiKeys(settings)
+        if (keysToTry.isEmpty()) {
+            emit(AIStreamState.Error("Tambahkan OpenRouter API Key pribadi di Pengaturan agar NUX AI bisa digunakan."))
+            return@flow
+        }
         val initialModel = AICrashAnalyzer.getEffectiveModel(settings)
         val candidateModels = if (initialModel != AICrashAnalyzer.DEFAULT_MODEL) {
             listOf(initialModel, AICrashAnalyzer.DEFAULT_MODEL)
