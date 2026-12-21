@@ -1,5 +1,7 @@
 package com.israadev.nuxlauncher.core.crash
 
+import com.israadev.nuxlauncher.core.feature.NuxFeatureAccess
+
 import android.content.Context
 import com.israadev.nuxlauncher.core.account.AccountManager
 import com.israadev.nuxlauncher.core.auth.AuthService
@@ -55,7 +57,7 @@ object AICrashQuotaManager {
      * Mengembalikan sisa kuota setelah disinkronkan (-1 jika unlimited).
      */
     suspend fun syncQuotaFromDatabase(context: Context, settings: LauncherSettings?): Int = withContext(Dispatchers.IO) {
-        if (isUsingCustomKey(settings) || isVipUser()) {
+        if (NuxFeatureAccess.hasPremiumAccess() || isUsingCustomKey(settings)) {
             return@withContext -1
         }
 
@@ -124,7 +126,7 @@ object AICrashQuotaManager {
      * Mengembalikan -1 jika Unlimited (VIP / custom key).
      */
     fun getRemainingQuota(context: Context, settings: LauncherSettings?): Int {
-        if (isUsingCustomKey(settings) || isVipUser()) {
+        if (NuxFeatureAccess.hasPremiumAccess() || isUsingCustomKey(settings)) {
             return -1 // Unlimited
         }
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -157,7 +159,7 @@ object AICrashQuotaManager {
      * Cek apakah user masih memiliki kuota untuk melakukan analisis AI.
      */
     fun hasQuota(context: Context, settings: LauncherSettings?): Boolean {
-        if (isUsingCustomKey(settings) || isVipUser()) return true
+        if (NuxFeatureAccess.hasPremiumAccess() || isUsingCustomKey(settings)) return true
         if (getUsedCount(context) <= 0) return true
         return getRemainingQuota(context, settings) > 0
     }
@@ -167,7 +169,7 @@ object AICrashQuotaManager {
      * Mengembalikan true jika berhasil dikonsumsi, false jika kuota sudah habis.
      */
     suspend fun consumeQuota(context: Context, settings: LauncherSettings?): Boolean = withContext(Dispatchers.IO) {
-        if (isUsingCustomKey(settings) || isVipUser()) {
+        if (NuxFeatureAccess.hasPremiumAccess() || isUsingCustomKey(settings)) {
             return@withContext true
         }
 
